@@ -46,3 +46,6 @@ eval/databricks/agent_server/agent.py
 eval/databricks/agent_server/utils.py 
 
 .venv-linux/
+
+# Local worktrees
+/.paseo-worktrees/
