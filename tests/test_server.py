@@ -10,7 +10,7 @@ import pytest
 from fastmcp import FastMCP
 
 from spatcat_mcp.app import mcp
-from spatcat_mcp.config import settings
+from spatcat_mcp.config import Settings, settings
 
 
 def test_server_is_importable():
@@ -24,6 +24,52 @@ def test_server_has_name():
 def test_default_transport_is_stdio():
     """Guard against accidentally shipping with a non-stdio default."""
     assert settings.mcp_transport == "stdio"
+
+
+@pytest.fixture
+def clean_api_url_environment(monkeypatch):
+    for name in (
+        "SPATCAT_CATALOG_URL",
+        "SPATCAT_ANALYSIS_URL",
+        "spatcat_catalog_url",
+        "spatcat_analysis_url",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_public_api_defaults(clean_api_url_environment):
+    config = Settings(_env_file=None)
+    assert config.spatcat_catalog_url == "https://fort.usgs.gov/spatcat-api"
+    assert config.spatcat_analysis_url == "https://fort.usgs.gov/spatcat-analysis"
+
+
+def test_api_url_environment_overrides(clean_api_url_environment, monkeypatch):
+    monkeypatch.setenv("SPATCAT_CATALOG_URL", "https://catalog.example/spatcat-api")
+    monkeypatch.setenv(
+        "SPATCAT_ANALYSIS_URL", "https://analysis.example/spatcat-analysis"
+    )
+    config = Settings(_env_file=None)
+    assert config.spatcat_catalog_url == "https://catalog.example/spatcat-api"
+    assert config.spatcat_analysis_url == "https://analysis.example/spatcat-analysis"
+
+
+def test_api_url_dotenv_overrides(clean_api_url_environment, tmp_path):
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        "SPATCAT_CATALOG_URL=https://catalog.example/spatcat-api\n"
+        "SPATCAT_ANALYSIS_URL=https://analysis.example/spatcat-analysis\n"
+    )
+    config = Settings(_env_file=dotenv)
+    assert config.spatcat_catalog_url == "https://catalog.example/spatcat-api"
+    assert config.spatcat_analysis_url == "https://analysis.example/spatcat-analysis"
+
+
+def test_blank_api_url_overrides_are_preserved(clean_api_url_environment, monkeypatch):
+    monkeypatch.setenv("SPATCAT_CATALOG_URL", "")
+    monkeypatch.setenv("SPATCAT_ANALYSIS_URL", "")
+    config = Settings(_env_file=None)
+    assert config.spatcat_catalog_url == ""
+    assert config.spatcat_analysis_url == ""
 
 
 def test_tools_register_without_error():

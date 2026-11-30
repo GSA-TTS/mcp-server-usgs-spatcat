@@ -29,9 +29,9 @@ class Settings(BaseSettings):
     mcp_host: str = "0.0.0.0"
     mcp_port: int = 8000
 
-    # Operator-controlled HTTPS bases, including the respective API prefix.
-    spatcat_catalog_url: str = ""
-    spatcat_analysis_url: str = ""
+    # Public USGS HTTPS defaults; operators can override via environment/.env.
+    spatcat_catalog_url: str = "https://fort.usgs.gov/spatcat-api"
+    spatcat_analysis_url: str = "https://fort.usgs.gov/spatcat-analysis"
     spatcat_catalog_token: SecretStr = SecretStr("")
     spatcat_analysis_token: SecretStr = SecretStr("")
     spatcat_timeout_seconds: float = Field(default=60, ge=1, le=300)

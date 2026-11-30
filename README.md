@@ -7,10 +7,15 @@ This repository now exposes ten read-only tools, prefixed `usgs_spatcat_`:
 `get_native_resolution`, `intersect_layers`, `distance_to_layers`,
 `query_attributes`, `list_analysis_modules`, and `analyze_point`.
 
-Set `SPATCAT_CATALOG_URL` and `SPATCAT_ANALYSIS_URL` in your local `.env` to
-approved HTTPS API bases including `/spatcat-api` and `/spatcat-analysis`.
+Public API defaults are defined in `src/spatcat_mcp/config.py`:
+`https://fort.usgs.gov/spatcat-api` for the catalog and
+`https://fort.usgs.gov/spatcat-analysis` for analysis. No `.env` URL settings
+are required. Override `SPATCAT_CATALOG_URL` and `SPATCAT_ANALYSIS_URL` only
+when using other approved HTTPS API bases with the corresponding API prefixes.
+Remove blank URL entries from an existing `.env` to use the defaults; explicit
+blank values still disable the corresponding API and fail closed.
 Optional `SPATCAT_CATALOG_TOKEN` and `SPATCAT_ANALYSIS_TOKEN` are independently
-scoped bearer credentials. No live API hostname is assumed.
+scoped bearer credentials and remain secret configuration, not public defaults.
 
 On Linux, keep the environment separate from a macOS environment:
 
