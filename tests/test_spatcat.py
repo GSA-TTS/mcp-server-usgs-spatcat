@@ -46,7 +46,6 @@ CASES = [
         },
     ),
     ("get_layer", {"layer_id": "abc-123"}, "catalog", "GET", "layers/abc-123", {}),
-    ("list_spatial_layers", {}, "analysis", "GET", "spatial/layers", {}),
     (
         "get_sublayers",
         {"layer_id": "abc", "include_fields": True},

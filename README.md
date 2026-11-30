@@ -82,11 +82,60 @@ Confirm this CRS assumption with the upstream operator before live use.
 
 Results have `source`, `retrieved_at`, `data`, and `warnings`. `data` preserves
 the upstream object/array, including per-layer errors and pagination metadata,
-except for the explicit intersection geometry handling described below.
+except for intersection geometry and spatial discovery shaping described below.
 No undocumented response schemas, total counts, or dataset freshness dates are
 invented. Catalog `limit` defaults to 20 and is capped at 100. Only the catalog
-endpoint has documented pagination; other tools do not fabricate pagination.
+endpoint has upstream pagination; spatial discovery adds local pagination.
 Responses exceeding 5 MB fail explicitly rather than silently truncate.
+
+### Compact spatial discovery
+
+`usgs_spatcat_list_spatial_layers` now defaults to a compact first page of 25.
+Start with `group_by="category"`, select a category code, then request that
+category (optionally `supports="intersect"` or `supports="distance"`) and use
+`get_layer` for the chosen layer's details. Use the unchanged `search_layers`
+for free-text name/description searches; no parallel search implementation or
+service-type filter is added to spatial discovery in this reduced scope.
+
+`limit` accepts 1–100, `offset` is non-negative, and `detail="full"` restores
+the previous per-row fields with corrected raster-distance flags. Follow
+`hasMore`/`nextOffset` to walk pages. Totals reflect category/operation filters;
+out-of-range offsets return an empty page. Ordering is case-folded name then ID,
+not the upstream database's locale-dependent collation. Inventories are refreshed
+on every call; changes between calls may shift pages (no snapshot guarantee).
+
+Compact rows contain ID, name, service type, and category. Capability values are
+hoisted into page-specific `defaults`, with only changed fields in `exceptions`
+keyed by layer ID. Null geometryType and sourceAgency are omitted; non-null
+geometryType is preserved. Summary mode returns total and category/label/count
+only, respecting category/operation filters but not pagination/detail. Invalid
+category codes report the current catalog's valid codes. Empty pages have empty
+defaults/exceptions. The static operations block and raster-distance warning
+are no longer repeated in the response; actual upstream warnings are retained.
+
+Catalog enrichment identifies WMS layers with WCS analysis endpoints and marks
+their distance flag false, as well as direct WCS/COG paths. WMS/WFS paths retain
+the upstream flag. Ambiguous WMS paths retain their upstream claim with a warning.
+Intersection/input capabilities remain upstream claims: the catalog's analysis
+capability arrays are empty, and metadata alone cannot certify live behavior.
+Neither distance nor intersection execution behavior changes.
+
+This reduces **LLM payload**, not upstream transfer: each call reads the spatial
+inventory and bounded catalog pages for labels/analysis endpoints. Missing,
+duplicate, incomplete, or changing inventories fail explicitly; no partial list
+is silently presented as complete. The 5 MB per-response limit remains in effect.
+Run `scripts/measure_spatial_discovery.py` with approved read-only API access to
+measure UTF-8 bytes and rough token counts (`characters/4`). No tokenizer is added.
+
+Measured against the public catalog on 2026-11-30 (serialized ToolResult JSON):
+the old dump was 29,391 bytes (~7,348 tokens); category summary is 1,387 bytes
+(~347); 15 water rows are 2,428 bytes (~607); 25 water rows are 3,729 bytes (~932);
+the default 25-row page is 4,423 bytes (~1,106). Including envelopes, bytes per
+row fall from 309.4 to 176.9 (42.8%, below the original 50% target because mixed
+capability exceptions cost space). Full/100 is 29,118 bytes (~7,280). Soil search
+remains unchanged at 24,998 bytes (~6,247) through search_layers. Counts and sizes
+can change with the live catalog. Summary plus 15 water rows costs ~954 tokens
+before get_layer; the complete three-call flow is not guaranteed below 1,500.
 
 **Behavior change — intersection geometry:** `usgs_spatcat_intersect_layers`
 now defaults to `return_geometry=false`. Each feature in `data.results[].features`
