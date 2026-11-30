@@ -28,13 +28,14 @@ from spatcat_mcp.resources import register_resources
 from spatcat_mcp.routes import register_routes
 from spatcat_mcp.tools import register_tools
 
-# The server name is what MCP clients display. Rename it to your service.
+# The server name is what MCP clients display.
 mcp = FastMCP(
-    name="Example MCP Server",
+    name="Spatial Data Catalog MCP Server",
     instructions=(
-        "Starter MCP server for the GSA MCP hackathon. "
-        "Replace this description, the tools, and the package name with your "
-        "own service. See the repo README to get started."
+        "The USGS Spatial Data Catalog helps users discover geospatial layers, "
+        "inspect their metadata, and access supported spatial analysis across "
+        "vector and raster data sources. This server provides read-only access "
+        "to the catalog and its analysis services."
     ),
 )
 
