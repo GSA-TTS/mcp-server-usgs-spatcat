@@ -36,7 +36,8 @@ remain template placeholders, not USGS data.
 
 The Python package is `spatcat_mcp`; the distribution and command remain
 `example-server`. FastMCP is pinned to 4.2.5 for its documented skills API.
-The server serves one AI-authored documentation skill from
+The server serves AI-authored documentation skills from the dedicated `skills/`
+publication directory. The preparation skill lives at
 [`skills/spatcat-data-preparation/SKILL.md`](skills/spatcat-data-preparation/SKILL.md):
 format selection, GeoParquet/PMTiles/COG preparation and validation, permission-gated
 S3 delivery planning, and registration preparation. All commands in it are
@@ -61,10 +62,25 @@ async def read_preparation_skill():
 
 Clients without the extension can list/read resources, or use FastMCP
 `list_skill_resources()` and `read_skill()` through the manifest fallback.
-Tool-only clients will not discover this skill: no resource-to-tools transform
-is enabled, so the ten domain tools remain unchanged. Only this named skill and
-its `SKILL.md` are allowed; `.agents/skills/` is never scanned. The file is included
-in wheels and source distributions. Restart the server after editing it.
+Tool-only clients will not discover these skills: no resource-to-tools transform
+is enabled, so the ten domain tools remain unchanged. `SkillsDirectoryProvider`
+publishes every valid skill and its reference documents beneath this fixed root;
+`.agents/skills/` is never scanned. Source skills are included as package data
+under `spatcat_mcp/_skills` in wheels and in source distributions. Restart the
+server after editing skills; request-time reload is disabled. Symlinks, hidden
+directories/files, and non-Markdown files fail the publication preflight. Treat
+all Markdown in this directory as public, reviewed content; extensions do not
+prevent accidental publication of sensitive text.
+
+The collection-guided skill at
+[`skills/mined-lands-assessment/SKILL.md`](skills/mined-lands-assessment/SKILL.md)
+helps select layers for BIL mined-land assessment/restoration. Its
+`references/collection.md` contains 37 names/IDs in operator-supplied website
+order. It is a manually maintained snapshot, not live collection membership or
+a validated scientific assessment method. Collection URL was not supplied;
+current layer metadata and capabilities must be checked with existing tools.
+Discover `skill://mined-lands-assessment/SKILL.md` and retrieve the reference at
+`skill://mined-lands-assessment/references/collection.md` only when needed.
 AI-generated code and documentation require human review before production use.
 
 Verification: `.venv-linux/bin/pytest tests/ -q`,

@@ -23,10 +23,11 @@ build-backend = "hatchling.build"
 packages = ["src/spatcat_mcp"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"skills/spatcat-data-preparation/SKILL.md" = "spatcat_mcp/_skills/spatcat-data-preparation/SKILL.md"
+"skills" = "spatcat_mcp/_skills"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/spatcat_mcp", "skills/spatcat-data-preparation/SKILL.md", "tests", "pyproject.toml", "README.md", "LICENSE"]
+include = ["/src/spatcat_mcp/**", "/skills/**", "/tests/**", "/pyproject.toml", "/README.md", "/LICENSE"]
+exclude = ["/.agents/**"]
 
 [dependency-groups]
 # Dev + eval-only deps. Install with `uv sync --group dev`.
