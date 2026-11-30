@@ -81,11 +81,33 @@ GeoJSON is validated as two-dimensional WGS84 (longitude, latitude), with a
 Confirm this CRS assumption with the upstream operator before live use.
 
 Results have `source`, `retrieved_at`, `data`, and `warnings`. `data` preserves
-the upstream object/array, including per-layer errors and pagination metadata.
+the upstream object/array, including per-layer errors and pagination metadata,
+except for the explicit intersection geometry handling described below.
 No undocumented response schemas, total counts, or dataset freshness dates are
 invented. Catalog `limit` defaults to 20 and is capped at 100. Only the catalog
 endpoint has documented pagination; other tools do not fabricate pagination.
 Responses exceeding 5 MB fail explicitly rather than silently truncate.
+
+**Behavior change — intersection geometry:** `usgs_spatcat_intersect_layers`
+now defaults to `return_geometry=false`. Each feature in `data.results[].features`
+keeps its attributes/properties but has `geometry: null` (adding the key if absent).
+Counts, raster summaries, and per-layer errors are unchanged. Set
+`return_geometry=true` only when you need shapes for drawing or measurement;
+polygon geometry can dominate an LLM's context. Geometry is preserved unchanged
+in true mode, with a warning when the serialized response exceeds 50,000
+characters and includes non-null feature geometry.
+
+This is **local response reduction**, not upstream omission: the documented
+`/spatial/intersect` endpoint has no geometry-return flag. No undocumented
+`returnGeometry` or `geom_return` parameter is sent. Upstream transfer/compute
+and the 5 MB input-response limit still apply before geometry is removed.
+The direct S3 `/vector/intersect` endpoint's `geom_return` option is a separate
+contract and is not substituted here. Upstream omission requires Analysis API
+support before it can be wired into this tool.
+
+Distance responses are documented as attributes under `nearestFeature` without
+geometry. The attribute-query documentation does not establish whether geometry
+is returned. Neither tool is changed or guaranteed to suppress geometry locally.
 
 Raster distance is not implemented by the API. S3 polygon distance uses the
 centroid and ignores the buffer; Esri/WFS distance uses closest approach.
