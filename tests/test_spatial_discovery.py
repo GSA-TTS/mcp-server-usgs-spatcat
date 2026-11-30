@@ -206,6 +206,45 @@ def test_empty_and_singleton_inventories(count):
     assert not data["hasMore"]
 
 
+async def test_schema_bounds_and_parameter_specific_errors(monkeypatch):
+    rows, catalog = inventories(1)
+
+    async def request(source, method, path, **kwargs):
+        return ToolResult(
+            source=source,
+            retrieved_at="now",
+            data={"layers": rows if source == "analysis" else catalog, "total": 1},
+        )
+
+    monkeypatch.setattr(tool, "request", request)
+    async with Client(mcp) as client:
+        tools = await client.list_tools()
+        schema = next(
+            t for t in tools if t.name == "usgs_spatcat_list_spatial_layers"
+        ).input_schema["properties"]
+        assert schema["limit"]["minimum"] == 1
+        assert schema["limit"]["maximum"] == 100
+        assert schema["limit"]["default"] == 25
+        assert schema["offset"]["minimum"] == 0
+        for args, message in (
+            ({"limit": 0}, "invalid_limit"),
+            ({"limit": 101}, "invalid_limit"),
+            ({"offset": -1}, "invalid_offset"),
+        ):
+            with pytest.raises(ToolError, match=message):
+                await client.call_tool("usgs_spatcat_list_spatial_layers", args)
+
+
+def test_full_mode_preserves_unspecified_and_known_geometry_types():
+    rows, catalog = inventories(3)
+    rows[0]["serviceType"] = "ESRI_MAP_SERVER"
+    rows[1]["serviceType"] = "ESRI_FEATURE_SERVICE"
+    rows[2]["geometryType"] = "Polygon"
+    output = shape(rows, catalog, detail="full")
+    assert output["layers"] == rows
+    assert [r["geometryType"] for r in output["layers"]] == [None, None, "Polygon"]
+
+
 async def test_catalog_total_change_is_reported(monkeypatch):
     _, catalog = inventories(101)
 

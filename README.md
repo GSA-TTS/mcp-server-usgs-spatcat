@@ -108,7 +108,12 @@ Compact rows contain ID, name, service type, and category. Capability values are
 hoisted into page-specific `defaults`, with only changed fields in `exceptions`
 keyed by layer ID. Null geometryType and sourceAgency are omitted; non-null
 geometryType is preserved. Summary mode returns total and category/label/count
-only, respecting category/operation filters but not pagination/detail. Invalid
+only, respecting category/operation filters but not pagination/detail. Full-mode
+`geometryType: null` means unspecified by the upstream spatial inventory; it
+does not establish that a layer has mixed geometries. It was null across all
+95 layers inspected, including feature services and WMS. Use `get_sublayers`
+for Esri MapServer geometry types per sublayer rather than assuming one type.
+Invalid
 category codes report the current catalog's valid codes. Empty pages have empty
 defaults/exceptions. The static operations block and raster-distance warning
 are no longer repeated in the response; actual upstream warnings are retained.

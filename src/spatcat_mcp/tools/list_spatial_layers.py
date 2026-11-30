@@ -56,8 +56,10 @@ def register(mcp: FastMCP) -> None:
             str | None,
             Field(json_schema_extra={"enum": ["intersect", "distance", None]}),
         ] = None,
-        limit: int = 25,
-        offset: int = 0,
+        limit: Annotated[
+            int, Field(json_schema_extra={"minimum": 1, "maximum": 100})
+        ] = 25,
+        offset: Annotated[int, Field(json_schema_extra={"minimum": 0})] = 0,
         detail: Annotated[
             str, Field(json_schema_extra={"enum": ["compact", "full"]})
         ] = "compact",
@@ -73,6 +75,9 @@ def register(mcp: FastMCP) -> None:
         refreshes inventories, so catalog changes between calls can shift pages.
         Confirmed WCS/COG analysis paths do not support raster distance.
         Other capability flags are upstream claims, not live service validation.
+        geometryType may be null (unspecified upstream), not necessarily a
+        multi-sublayer indicator; use get_sublayers for Esri MapServer geometry
+        types per sublayer. Full mode preserves upstream geometryType values.
         Catalog enrichment and upstream full-inventory transfer still occur.
         """
         result = await request("analysis", "GET", "spatial/layers")
