@@ -2,13 +2,18 @@
 .git
 .gitignore
 .venv
+.venv-linux
+.venv-*
 venv
+.paseo-worktrees
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
 
 .env
+.env.*
+!.env.example
 deploy/
 eval/
 tests/

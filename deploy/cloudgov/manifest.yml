@@ -1,0 +1,15 @@
+---
+applications:
+  - name: mcp-usgs-spatcat
+    docker:
+      image: ghcr.io/gsa-tts/mcp-server-usgs-spatcat@sha256:ac8b16bd700cbc181e1807d0671cd928d35c3a693a79019e324f7df93804e272
+    instances: 1
+    memory: 512M
+    disk_quota: 2G
+    timeout: 180
+    health-check-type: http
+    health-check-http-endpoint: /health
+    routes:
+      - route: mcp-usgs-spatcat.apps.internal
+# No public route, buildpack, command override, or PORT override.
+# Verify CF's assigned application port (expected 8080) before granting C2C.
