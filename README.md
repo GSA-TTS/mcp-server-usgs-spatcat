@@ -230,6 +230,29 @@ HTTP; otherwise stdio. This does not provide authentication or authorization.
 - AI-assisted code and documentation require human review before production use.
   See [SECURITY.md](SECURITY.md) and [decision records](docs/decisions/).
 
+## Container build and publishing
+
+The Docker image starts HTTP on port 8080 (`/mcp`, health at `/health`). It
+includes served skills and installs locked runtime dependencies. Docker with
+Buildx is required. To build and load the linux/amd64 image without publishing:
+
+```bash
+bash deploy/cloudgov/build-and-push.sh --load
+```
+
+With explicit publishing approval and an existing approved GHCR login with
+`write:packages`, build and push version plus `latest` tags:
+
+```bash
+bash deploy/cloudgov/build-and-push.sh
+```
+
+The target is `ghcr.io/gsa-tts/mcp-server-usgs-spatcat`; the version is read from
+`[project].version`. Use a new version per release. The script does not log in,
+change visibility, register the server in a hub, or deploy it. Review image-pull
+permissions separately and deploy an immutable digest rather than `latest`.
+Configure remote authentication/gateway safeguards before exposure.
+
 ## Verification
 
 For the Linux environment:
