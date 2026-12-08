@@ -1,31 +1,33 @@
 # syntax=docker/dockerfile:1
-# Container image for remote (streamable-HTTP) deployment.
-#
-# Used by:
-#   - IBM Code Engine (deploy/ibm/)
-#   - cloud.gov (docker image path) and any other container host
-#
-# The server serves MCP over streamable-HTTP at :8080/mcp with a health check
-# at :8080/health. app.py auto-selects HTTP because PORT is set below.
+# Spatial Data Catalog server: Streamable HTTP at :8080/mcp, health at /health.
+# PORT selects HTTP through the existing app.py transport precedence.
+# Configure authentication and gateway controls before remote exposure.
 
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV PYTHONPATH=/app/src
+ENV PATH="/app/.venv/bin:${PATH}"
 ENV PORT=8080
 
 WORKDIR /app
 
-# Install uv (fast, reproducible installs).
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# Pin uv to the version used for local verification.
+COPY --from=ghcr.io/astral-sh/uv:0.13.4 /uv /usr/local/bin/uv
 
 # Install dependencies first for better layer caching.
-COPY pyproject.toml README.md ./
+# Install runtime dependencies from the lock without resolving new versions.
+COPY pyproject.toml uv.lock README.md LICENSE ./
+RUN uv sync --locked --no-dev --no-install-project \
+    --python /usr/local/bin/python --no-managed-python
+
 COPY src ./src
-RUN uv pip install --system --no-cache .
+COPY skills ./skills
+# Install the project as a wheel so served skills load from package data.
+RUN uv sync --locked --no-dev --no-editable \
+    --python /usr/local/bin/python --no-managed-python
 
 EXPOSE 8080
 
 # PORT=8080 (set above) makes app.py run HTTP on that port automatically.
-CMD ["python", "-m", "example_server.app"]
+CMD ["python", "-m", "spatcat_mcp.app"]
