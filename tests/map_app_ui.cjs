@@ -52,6 +52,31 @@ const html=fs.readFileSync('src/spatcat_mcp/ui/map.template.html','utf8');
 assert.match(html,/#map \{ width: 100%; height: 540px;/);
 assert.match(html,/<option value="usgs-topo" selected>/);
 assert.doesNotMatch(html,/zoomAnimation: false/);
+// Branding and hierarchy stay local; diagnostics and full attribution remain visible.
+assert.match(html,/--usgs-navy: #00264c;/);
+assert.match(html,/--usgs-blue: #005ea2;/);
+assert.match(html,/<header class="brand-header" aria-label="U.S. Geological Survey">/);
+assert.match(html,/<main>[\s\S]*<\/main>/);
+assert.match(html,/#status, #basemap-status, #detail, \.map-note \{ font-size: \.8125rem;/);
+assert.match(html,/#delivery, #basemap-diagnostics \{\s*font-size: \.75rem;/);
+assert.match(html,/#basemap-credit \{[^}]*border-left: 3px solid var\(--usgs-blue\);[^}]*background: #f0f0f0;/);
+assert.match(html,/#basemap-credit::before \{ content: "Basemap attribution · ";/);
+assert.match(html,/#legend legend \{[^}]*font-size: 1\.125rem; font-weight: 700;/);
+assert.match(html,/#legend label \{[^}]*min-height: 44px;[^}]*font-size: 1rem; font-weight: 600;/);
+assert.match(html,/#layer-details \{[^}]*font-size: \.8125rem;/);
+assert.match(html,/#layer-details h3 \{[^}]*font-size: \.875rem;/);
+assert.match(html,/input:focus-visible \{\s*outline: 3px solid/);
+assert.match(html,/@media \(max-width: 480px\)/);
+assert.doesNotMatch(html,/<link|<img|@import|@font-face/);
+assert.match(html,/#basemap-panel, #legend \{[^}]*border: 2px solid var\(--usgs-blue\);[^}]*background: #f4f8fb;/);
+assert.match(html,/#basemap-panel legend, #legend legend \{/);
+const body = html.split('<body>')[1].split('</main>')[0];
+const orderedSections = ['basemap-panel', 'legend', 'basemap-credit', 'layer-details', 'diagnostics'];
+for (let index = 1; index < orderedSections.length; index++) {
+  assert(body.indexOf(`id="${orderedSections[index - 1]}"`) < body.indexOf(`id="${orderedSections[index]}"`));
+}
+assert.match(body,/<fieldset id="basemap-panel">[\s\S]*<label class="basemap-control" for="basemap">[\s\S]*id="basemap-status"[\s\S]*<\/fieldset>/);
+assert.match(body,/<section id="diagnostics"[^>]*>[\s\S]*id="delivery"[\s\S]*id="basemap-diagnostics"[\s\S]*<\/section>/);
 const source=html.split('<script>')[2].split('</script>')[0];
 let timeout;
 vm.runInNewContext(source,{window,document,L,TextEncoder,setTimeout:fn=>{timeout=fn;return 1;},clearTimeout:()=>{}});
@@ -60,7 +85,7 @@ const message=(data,origin='null',source=parent)=>listeners.message({data,origin
 message({jsonrpc:'2.0',id:'spatcat-init',result:{protocolVersion:'2026-01-26'}});
 assert.equal(sent[1].message.method,'ui/notifications/initialized');
 assert.equal(sent.at(-1).message.method,'ui/notifications/size-changed');
-assert.equal(sent.at(-1).message.params.height,660);
+assert.equal(sent.at(-1).message.params.height,612);
 assert.equal(sent.at(-1).message.params.width,800);
 assert.equal(tileRequests,0); // no tiles before valid map payload
 const payload={version:1,title:'<script>not executable</script>',roi:{west:0,east:1,south:0,north:1},layers:[{name:'Layer',layer_id:'a',status:'loaded',warnings:[],features:[{geometry:{type:'Polygon',coordinates:[[[0,0],[1,0],[1,1],[0,0]]]}}]}]};
@@ -71,7 +96,7 @@ message(result,'null',{});
 assert.equal(elements.features.children.length,0);
 message(result);
 assert.equal(elements.title.textContent,payload.title);
-assert.equal(sent.at(-1).message.params.height,660);
+assert.equal(sent.at(-1).message.params.height,612);
 assert.equal(received.features.length,1);
 assert.equal(adds,1);
 assert.equal(tileRequests,1); // first valid render enables default Topo
@@ -82,6 +107,8 @@ assert.match(elements['basemap-diagnostics'].textContent,/zoomend:provider=usgs-
 assert.match(elements['basemap-diagnostics'].textContent,/mapZoom=12/);
 assert.doesNotMatch(elements['basemap-diagnostics'].textContent,/https:|coordinates|not executable/);
 assert.equal(elements.legend.children[1].children[1].textContent,'Layer');
+assert.equal(elements.legend.children[1].children[1].style.borderLeftColor,'#0072b2');
+assert.equal(elements.legend.children[1].children[1].style.color,undefined);
 assert.match(elements['layer-details'].children[1].textContent,/loaded; returned unknown, displayed 1/);
 const civil={...payload,layers:[{...payload.layers[0],layer_id:'e4e0f051-bc9a-4755-806a-0c07946668e9',name:'USACE Civil Works District Boundary',warnings:['Attribution: USACE Pittsburgh District','Completeness unknown'],features_returned:1,features_omitted:0}]};
 message({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{_meta:{'spatcat/map':civil}}});
@@ -175,7 +202,7 @@ assert.equal(tileRequests,1);
 elements.basemap.value='usgs-topo'; elements.basemap.listeners.change();
 assert.equal(tileRequests,2);
 assert.equal(sent.at(-1).message.method,'ui/notifications/size-changed');
-assert.equal(sent.at(-1).message.params.height,660);
+assert.equal(sent.at(-1).message.params.height,612);
 assert.equal(tileUrl,'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}');
 assert.equal(tileOptions.maxNativeZoom,16);
 assert.equal(tileOptions.updateWhenZooming,true);

@@ -7,39 +7,109 @@
 <style>/* LEAFLET_CSS */</style>
 <script>/* LEAFLET_JS */</script>
 <style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-body { margin: 12px; }
-button { padding: 8px; margin: 3px; }
-#map { width: 100%; height: 540px; background: #f0f2f4; }
-label { display: block; padding: 4px; }
-#status, #detail, #layer-details { overflow-wrap: anywhere; }
+/* Palette follows the USGS website; system fonts keep the resource self-contained. */
+:root {
+  color-scheme: light;
+  font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #1b1b1b;
+  background: #fff;
+  --usgs-navy: #00264c;
+  --usgs-blue: #005ea2;
+  --muted: #565c65;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.brand-header {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px;
+  padding: 12px 20px; background: var(--usgs-navy); color: #fff;
+}
+.brand-name { font-size: 1.75rem; font-weight: 800; letter-spacing: -.04em; }
+.brand-description { font-size: .875rem; }
+main { padding: 16px 20px; }
+#title { margin: 0 0 6px; color: var(--usgs-navy); font-size: 1.5rem; line-height: 1.25; }
+p { margin: 8px 0; }
+#status, #basemap-status, #detail, .map-note { font-size: .8125rem; color: var(--muted); }
+#delivery, #basemap-diagnostics {
+  font-size: .75rem; color: var(--muted); line-height: 1.4;
+}
+.map-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+button, select { font: inherit; }
+.map-controls button {
+  min-width: 40px; min-height: 40px; padding: 6px 12px;
+  border: 1px solid #a9aeb1; border-radius: 2px; background: #fff;
+  color: var(--usgs-navy); cursor: pointer;
+}
+.map-controls #fit { background: var(--usgs-blue); color: #fff; border-color: var(--usgs-blue); font-weight: 700; }
+.map-controls button:hover { background: #e7f6f8; }
+.map-controls #fit:hover { background: #1a4480; }
+button:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 3px solid #2491ff; outline-offset: 3px;
+}
+#map { width: 100%; height: 540px; background: #f0f2f4; border: 1px solid #a9aeb1; }
+.basemap-control { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .875rem; }
+#basemap { max-width: 100%; min-height: 40px; padding: 6px 8px; color: #1b1b1b; background: #fff; border: 1px solid #a9aeb1; }
+#basemap-credit {
+  padding: 10px 12px; border-left: 3px solid var(--usgs-blue);
+  background: #f0f0f0; color: #454545; font-size: .75rem; line-height: 1.5;
+}
+#basemap-credit::before { content: "Basemap attribution · "; font-weight: 700; color: var(--usgs-navy); }
+#basemap-panel, #legend { min-width: 0; margin: 18px 0 12px; padding: 10px 12px 12px; border: 2px solid var(--usgs-blue); background: #f4f8fb; }
+#basemap-panel legend, #legend legend { padding: 0 6px; color: var(--usgs-navy); font-size: 1.125rem; font-weight: 700; }
+#legend label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; }
+#legend label:hover { background: #e1eaf2; }
+#legend input { flex: 0 0 auto; width: 18px; height: 18px; margin: 0; accent-color: var(--usgs-blue); }
+#legend label span { border-left: 4px solid; padding-left: 10px; }
+#layer-details { padding-top: 8px; border-top: 1px solid #dfe1e2; color: var(--muted); font-size: .8125rem; }
+#layer-details h3 { margin: 0 0 6px; font-size: .875rem; font-weight: 600; }
+#diagnostics { margin-top: 16px; padding-top: 8px; border-top: 1px solid #dfe1e2; }
+#diagnostics h3 { margin: 0; font-size: .8125rem; font-weight: 600; color: var(--muted); }
+.map-note { padding-top: 10px; border-top: 1px solid #dfe1e2; }
+#title, #status, #delivery, #basemap-status, #basemap-diagnostics,
+#basemap-credit, #detail, #layer-details, #legend { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .brand-header { padding: 10px 12px; }
+  main { padding: 12px; }
+  #title { font-size: 1.25rem; }
+}
 </style>
 </head>
 <body>
+<header class="brand-header" aria-label="U.S. Geological Survey">
+<span class="brand-name">USGS</span>
+<span class="brand-description">U.S. Geological Survey<br>Science for a changing world</span>
+</header>
+<main>
 <h2 id="title">Catalog polygon map</h2>
 <p id="status" role="status" aria-live="polite">Connecting to MCP Apps host…</p>
-<p id="delivery" role="status" aria-live="polite">Delivery diagnostics: waiting for tool result.</p>
-<div aria-label="Map controls">
+<div class="map-controls" role="group" aria-label="Map controls">
 <button id="fit">Fit ROI</button><button id="in" aria-label="Zoom in">+</button>
 <button id="out" aria-label="Zoom out">−</button>
 <button id="left" aria-label="Pan west">←</button><button id="right" aria-label="Pan east">→</button>
 <button id="up" aria-label="Pan north">↑</button><button id="down" aria-label="Pan south">↓</button>
 </div>
 <div id="map" role="region" aria-label="Interactive polygon map"></div>
-<label for="basemap">Basemap
+<fieldset id="basemap-panel"><legend>Basemap</legend>
+<label class="basemap-control" for="basemap">Select basemap
 <select id="basemap"><option value="none">None (no tile requests)</option>
 <option value="usgs-topo" selected>USGS Topo</option>
 <option value="usgs-imagery">USGS Imagery</option>
 <option value="usgs-shaded-relief">USGS Shaded Relief</option></select></label>
 <p id="basemap-status" role="status" aria-live="polite">USGS Topo selected by default. Valid maps request viewport tiles from USGS; select None to turn off.</p>
-<p id="basemap-diagnostics" aria-live="polite">Basemap diagnostics v1: waiting for map.</p>
-<p id="basemap-credit" hidden>USGS The National Map: National Boundaries Dataset, 3DEP Elevation Program, Geographic Names Information System, National Hydrography Dataset, National Land Cover Database, National Structures Dataset, and National Transportation Dataset; USGS Global Ecosystems; U.S. Census Bureau TIGER/Line data; USFS Road data; Natural Earth Data; U.S. Department of State HIU; NOAA National Centers for Environmental Information. Data refreshed September 4, 2026-v1.2</p>
+</fieldset>
 <fieldset id="legend"><legend>Layers</legend></fieldset>
+<p id="basemap-credit" hidden>USGS The National Map: National Boundaries Dataset, 3DEP Elevation Program, Geographic Names Information System, National Hydrography Dataset, National Land Cover Database, National Structures Dataset, and National Transportation Dataset; USGS Global Ecosystems; U.S. Census Bureau TIGER/Line data; USFS Road data; Natural Earth Data; U.S. Department of State HIU; NOAA National Centers for Environmental Information. Data refreshed September 4, 2026-v1.2</p>
 <section id="layer-details" aria-label="Layer details"><h3>Layer details</h3></section>
 <p id="detail" aria-live="polite">Select a polygon for its layer identity.</p>
-<p>Leaflet geographic viewer, not a distance or area measurement. Basemap is optional.
+<p class="map-note">Leaflet geographic viewer, not a distance or area measurement. Basemap is optional.
 Catalog features are intersection-selected; NLDI features are network-selected with
 simplified upstream basins. Not locally clipped. Coverage completeness is unknown.</p>
+<section id="diagnostics" aria-label="Diagnostics"><h3>Diagnostics</h3>
+<p id="delivery" role="status" aria-live="polite">Delivery diagnostics: waiting for tool result.</p>
+<p id="basemap-diagnostics" aria-live="polite">Basemap diagnostics v1: waiting for map.</p>
+</section>
+</main>
 <script>
 "use strict";
 const status = document.getElementById("status");
@@ -145,7 +215,7 @@ const setStatus = text => { status.textContent = text; };
 function requestAppSize() {
   if (!ready) return;
   notify("ui/notifications/size-changed", {
-    height: Math.ceil(document.body.scrollHeight * 1.10),
+    height: Math.ceil(document.body.scrollHeight * 1.02),
     width: document.body.clientWidth
   });
 }
@@ -240,7 +310,7 @@ function render(value) {
     checkbox.addEventListener("change", () => {
       if (checkbox.checked) vector.addTo(map); else map.removeLayer(vector);
     }); label.append(checkbox);
-    const text = document.createElement("span"); text.style.color = colors[index];
+    const text = document.createElement("span"); text.style.borderLeftColor = colors[index];
     const displayNames = {
       "e4e0f051-bc9a-4755-806a-0c07946668e9": "USACE Civil Work District Boundary",
       "7782e817-9b82-4241-a608-305ac78a88e7": "USACE Regulatory District Boundary",
