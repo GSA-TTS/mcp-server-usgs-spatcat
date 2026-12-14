@@ -1,0 +1,11 @@
+{
+  "name": "spatcat-leaflet-renderer-test",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "check": "node --check demo.js && node test.cjs"
+  },
+  "dependencies": {
+    "leaflet": "1.9.4"
+  }
+}
