@@ -38,7 +38,8 @@ label { display: block; padding: 4px; }
 <section id="layer-details" aria-label="Layer details"><h3>Layer details</h3></section>
 <p id="detail" aria-live="polite">Select a polygon for its layer identity.</p>
 <p>Leaflet geographic viewer, not a distance or area measurement. Basemap is optional.
-Full intersecting polygons, not locally clipped. Coverage completeness is unknown.</p>
+Catalog features are intersection-selected; NLDI features are network-selected with
+simplified upstream basins. Not locally clipped. Coverage completeness is unknown.</p>
 <script>
 "use strict";
 const status = document.getElementById("status");
@@ -179,6 +180,8 @@ function validPayload(value) {
     return positions <= 100000 && Array.isArray(p) && p.length === 2 &&
       p.every(Number.isFinite) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
   };
+  const lineValid = line => Array.isArray(line) && line.length >= 2 &&
+    line.every(pointValid) && line.some(p => p[0] !== line[0][0] || p[1] !== line[0][1]);
   let rings = 0;
   const boundedPolygon = polygon => {
     if (!Array.isArray(polygon)) return false;
@@ -191,7 +194,9 @@ function validPayload(value) {
     Array.isArray(layer.features) && layer.features.length <= 200 && layer.features.every(f => {
       const g = f && f.geometry;
       rings = 0;
-      return g && (g.type === "Point" ? pointValid(g.coordinates) : g.type === "Polygon" ? boundedPolygon(g.coordinates) :
+      return g && (g.type === "LineString" ? lineValid(g.coordinates) :
+        g.type === "MultiLineString" ? Array.isArray(g.coordinates) && g.coordinates.length > 0 && g.coordinates.every(lineValid) :
+        g.type === "Point" ? pointValid(g.coordinates) : g.type === "Polygon" ? boundedPolygon(g.coordinates) :
         g.type === "MultiPolygon" && Array.isArray(g.coordinates) && g.coordinates.every(boundedPolygon));
     }));
 }

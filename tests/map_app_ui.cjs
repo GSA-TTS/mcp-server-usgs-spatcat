@@ -240,6 +240,27 @@ for(const coordinates of [[181,0],[0,91],[0,0,0],[true,0]]){
   message({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{_meta:{'spatcat/map':{...payload,layers:[{...office,features:[{geometry:{type:'Point',coordinates}}]}]}}}});
   assert.equal(elements.status.textContent,'Invalid map payload received from host.');
 }
+for(const geometry of [
+  {type:'LineString',coordinates:[[0,0],[1,1]]},
+  {type:'MultiLineString',coordinates:[[[0,0],[1,1]],[[0,1],[1,0]]]},
+]) {
+  const nldi={...payload,layers:[{...payload.layers[0],layer_id:'nldi:USGS-05428500:upstream_flowlines',features:[{geometry}]}]};
+  message({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{_meta:{'spatcat/map':nldi}}});
+  assert.match(elements.status.textContent,/Displaying 1 features/);
+  assert.deepEqual(received.features[0].geometry,geometry);
+}
+for(const geometry of [
+  {type:'LineString',coordinates:[]},
+  {type:'LineString',coordinates:[[0,0]]},
+  {type:'LineString',coordinates:[[0,0],[0,0]]},
+  {type:'LineString',coordinates:[[true,0],[1,1]]},
+  {type:'LineString',coordinates:[[181,0],[1,1]]},
+  {type:'MultiLineString',coordinates:[]},
+  {type:'MultiLineString',coordinates:[[[0,0]]]},
+]) {
+  message({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{_meta:{'spatcat/map':{...payload,layers:[{...payload.layers[0],features:[{geometry}]}]}}}});
+  assert.equal(elements.status.textContent,'Invalid map payload received from host.');
+}
 message({jsonrpc:'2.0',method:'ui/resource-teardown',id:99});
 assert.equal(sent.at(-1).message.id,99);
 assert.equal(listeners.message,undefined);

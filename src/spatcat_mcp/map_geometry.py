@@ -1,5 +1,9 @@
 """Normalize polygons only when their coordinate reference is established."""
 
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, model_validator
+
 from spatcat_mcp.map_limits import MAX_POSITIONS, MAX_RINGS
 from spatcat_mcp.models import Geometry
 
@@ -11,6 +15,32 @@ class MapGeometry(Geometry):
 
     max_positions = MAX_POSITIONS
     max_rings = MAX_RINGS
+
+
+class MapLine(BaseModel):
+    """Map-only line support; unrelated analysis input contracts stay unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["LineString", "MultiLineString"]
+    coordinates: list
+
+    @model_validator(mode="after")
+    def validate_lines(self):
+        lines = [self.coordinates] if self.type == "LineString" else self.coordinates
+        if not lines:
+            raise ValueError("Line geometry must not be empty.")
+        count = 0
+        for line in lines:
+            if not isinstance(line, list) or len(line) < 2:
+                raise ValueError("Lines require at least two positions.")
+            count += len(line)
+            if count > MAX_POSITIONS:
+                raise ValueError("Line exceeds position budget.")
+            for point in line:
+                MapGeometry(type="Point", coordinates=point)
+            if len({tuple(point) for point in line}) < 2:
+                raise ValueError("Lines require two distinct positions.")
+        return self
 
 
 def intersects(a, b, c, d):
@@ -127,6 +157,15 @@ def polygon_geometry(value: dict) -> dict:
 
 def map_geometry(value: dict) -> dict:
     """Standard WGS84 points or existing strictly normalized polygons."""
+    if isinstance(value, dict) and value.get("type") in {
+        "LineString",
+        "MultiLineString",
+    }:
+        if "crs" in value or "spatialReference" in value:
+            raise ValueError("Line geometry requires standard WGS84 GeoJSON.")
+        return MapLine(
+            type=value["type"], coordinates=value.get("coordinates")
+        ).model_dump()
     if isinstance(value, dict) and value.get("type") == "Point":
         if "crs" in value or "spatialReference" in value:
             raise ValueError("Point geometry requires standard WGS84 GeoJSON.")

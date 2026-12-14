@@ -67,10 +67,17 @@ def position_count(value):
     return count(value, 0)
 
 
-def inspect_geometry(value):
+def inspect_geometry(value, *, allow_lines=False):
     """Primary failure is unique; secondary limits remain independently visible."""
     if not isinstance(value, dict):
         return None, "missing_geometry", 0, []
+    if not allow_lines and value.get("type") in {"LineString", "MultiLineString"}:
+        return (
+            None,
+            "unsupported_geometry",
+            position_count(value.get("coordinates")),
+            [],
+        )
     esri = "rings" in value
     coordinates = value.get("rings" if esri else "coordinates")
     count = position_count(coordinates)
@@ -83,7 +90,10 @@ def inspect_geometry(value):
         segments = sum(max(0, len(r) - 1) for r in coordinates if isinstance(r, list))
         if segments > MAX_ESRI_SEGMENTS:
             limits.append("esri_segments")
-    elif isinstance(coordinates, list):
+    elif isinstance(coordinates, list) and value.get("type") in {
+        "Polygon",
+        "MultiPolygon",
+    }:
         rings = (
             coordinates
             if value.get("type") == "Polygon"
@@ -99,7 +109,13 @@ def inspect_geometry(value):
             return None, "missing_output_crs", count, limits
         if sr.get("latestWkid", sr.get("wkid")) != 4326:
             return None, "unsupported_crs", count, limits
-    elif value.get("type") not in {"Point", "Polygon", "MultiPolygon"}:
+    elif value.get("type") not in {
+        "Point",
+        "Polygon",
+        "MultiPolygon",
+        "LineString",
+        "MultiLineString",
+    }:
         return None, "unsupported_geometry", count, limits
     elif "crs" in value or "spatialReference" in value:
         return None, "unsupported_crs", count, limits

@@ -1,12 +1,31 @@
 """Bounded inputs for the catalog polygon viewer."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from spatcat_mcp.models import LayerId
 
 Coordinate = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+
+
+class NLDISelection(BaseModel):
+    """Bounded upstream overlays starting at a registered USGS streamgage."""
+
+    model_config = ConfigDict(extra="forbid")
+    site_id: Annotated[str, Field(pattern=r"^USGS-[0-9]{8,15}$")]
+    distance_km: Coordinate = Field(default=50, gt=0, le=100)
+    overlays: list[Literal["basin", "upstream_flowlines", "streamgages"]] = Field(
+        default_factory=lambda: ["basin", "upstream_flowlines", "streamgages"],
+        min_length=1,
+        max_length=3,
+    )
+
+    @model_validator(mode="after")
+    def unique_overlays(self):
+        if len(set(self.overlays)) != len(self.overlays):
+            raise ValueError("NLDI overlays must be unique.")
+        return self
 
 
 class MapROI(BaseModel):

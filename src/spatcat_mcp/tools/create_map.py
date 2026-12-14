@@ -7,7 +7,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from spatcat_mcp.map_models import MapROI, MapSublayers
+from spatcat_mcp.map_models import MapROI, MapSublayers, NLDISelection
 from spatcat_mcp.map_provider import PROVIDERS
 from spatcat_mcp.mapping import build_map
 from spatcat_mcp.models import LayerId
@@ -24,19 +24,26 @@ def register(mcp: FastMCP):
     )
     async def create_map(
         roi: MapROI,
-        layer_ids: Annotated[list[LayerId], Field(min_length=1, max_length=5)],
+        layer_ids: Annotated[list[LayerId], Field(max_length=5)] = [],
         title: Annotated[
             str, Field(min_length=1, max_length=160)
         ] = "Catalog polygon map",
         sublayer_selections: Annotated[list[MapSublayers], Field(max_length=5)] = [],
         geometry_source: Literal["analysis", "provider"] = "analysis",
         geometry_delivery: Literal["metadata", "structured_compat"] = "metadata",
+        nldi: NLDISelection | None = None,
     ) -> ToolResult:
         """Display polygons and registered office points in an MCP App.
 
         Discover catalog IDs first. For Esri umbrella layers select polygon
         sublayers; otherwise discovered defaults are used. At most five layers.
-        No raster, line, exact clipping, or CRS inference.
+        No raster, exact clipping, or CRS inference for catalog layers.
+        Optional nldi adds a simplified upstream basin, UT river flowlines,
+        and starting/upstream streamgages from a USGS site ID (USGS-05428500).
+        NLDI distance is in kilometers, defaults to 50, maximum 100; it does not
+        limit the full basin. Results are network-selected, not ROI-clipped.
+        ROI is the initial viewport. Empty layer_ids requires nldi. At most five
+        total catalog layers plus NLDI overlays. No automatic network tracing.
         Unmarked Esri geometry is omitted; returned/displayed/omitted counts and
         specific reasons distinguish empty, failed, partial and not_renderable.
         Upstream completeness is not guaranteed. Non-App clients get
@@ -54,6 +61,11 @@ def register(mcp: FastMCP):
         No automatic fallback, clipping, simplification or limit changes.
         """
         unique_ids(layer_ids)
+        total = len(layer_ids) + (len(nldi.overlays) if nldi else 0)
+        if not 1 <= total <= 5:
+            raise ToolError(
+                "invalid_selection: Select one to five total layers/overlays."
+            )
         ids = [s.layer_id for s in sublayer_selections]
         unique_ids(ids)
         if not set(ids).issubset(layer_ids):
@@ -68,6 +80,7 @@ def register(mcp: FastMCP):
             {s.layer_id: s.sublayers for s in sublayer_selections},
             title,
             geometry_source,
+            **({"nldi": nldi} if nldi is not None else {}),
         )
         summary = {
             "title": title,

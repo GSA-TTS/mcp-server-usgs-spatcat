@@ -16,6 +16,7 @@ from spatcat_mcp.map_diagnostics import (
 )
 from spatcat_mcp.map_limits import MAX_MAP_BYTES, MAX_POSITIONS
 from spatcat_mcp.map_models import MapROI
+from spatcat_mcp.map_nldi import retrieve_nldi
 from spatcat_mcp.map_provider import provider_entry, query_provider
 from spatcat_mcp.map_suitability import inspect_metadata, select_polygon_sublayers
 
@@ -28,7 +29,7 @@ async def select_sublayers(layer_id, metadata, explicit):
     return await select_polygon_sublayers(layer_id, metadata, explicit)
 
 
-def normalize_result(data, layer_id):
+def normalize_result(data, layer_id, *, allow_lines=False):
     if not isinstance(data, dict) or not isinstance(data.get("results"), list):
         raise ToolError("invalid_response: Missing per-layer intersection results.")
     groups = [
@@ -57,7 +58,8 @@ def normalize_result(data, layer_id):
         for feature in group["features"]:
             output["features_returned"] += 1
             geometry, reason, size, limits = inspect_geometry(
-                feature.get("geometry") if isinstance(feature, dict) else None
+                feature.get("geometry") if isinstance(feature, dict) else None,
+                allow_lines=allow_lines,
             )
             output["positions_returned"] += size
             measurements = output["geometry_measurements"]
@@ -198,13 +200,23 @@ async def retrieve_layer(layer_id, roi, explicit, source="analysis"):
     return output
 
 
-async def build_map(roi: MapROI, layer_ids, selections, title, source="analysis"):
+async def build_map(
+    roi: MapROI, layer_ids, selections, title, source="analysis", nldi=None
+):
     """Two concurrent layers, 90-second overall deadline, bounded output."""
-    outputs = [None] * len(layer_ids)
+    jobs = [(layer_id, None) for layer_id in layer_ids]
+    if nldi is not None:
+        jobs.extend(
+            (f"nldi:{nldi.site_id}:{overlay}", overlay) for overlay in nldi.overlays
+        )
+    outputs = [None] * len(jobs)
     limiter = anyio.CapacityLimiter(2)
 
-    async def run(index, layer_id):
+    async def run(index, layer_id, overlay):
         async with limiter:
+            if overlay is not None:
+                outputs[index] = await retrieve_nldi(nldi, overlay)
+                return
             args = (layer_id, roi, selections.get(layer_id))
             outputs[index] = await retrieve_layer(
                 *args, **({"source": source} if source != "analysis" else {})
@@ -212,10 +224,10 @@ async def build_map(roi: MapROI, layer_ids, selections, title, source="analysis"
 
     with anyio.move_on_after(MAP_DEADLINE):
         async with anyio.create_task_group() as group:
-            for index, layer_id in enumerate(layer_ids):
-                group.start_soon(run, index, layer_id)
+            for index, (layer_id, overlay) in enumerate(jobs):
+                group.start_soon(run, index, layer_id, overlay)
     layers, used, positions_used = [], 0, 0
-    for layer_id, output in zip(layer_ids, outputs, strict=True):
+    for (layer_id, _), output in zip(jobs, outputs, strict=True):
         if output is None:
             output = layer_record(layer_id)
             output["warnings"].append("Map deadline exceeded.")
@@ -256,6 +268,11 @@ async def build_map(roi: MapROI, layer_ids, selections, title, source="analysis"
         "title": title,
         "roi": roi.model_dump(),
         "layers": layers,
-        "geometry_semantics": "Full intersecting features; not locally clipped.",
+        "geometry_semantics": (
+            "Catalog: full intersecting features. NLDI: network-selected features "
+            "and simplified upstream basins. Not locally clipped."
+            if nldi is not None
+            else "Full intersecting features; not locally clipped."
+        ),
         "projection": "Leaflet geographic viewer; no basemap or measurement guarantee.",
     }

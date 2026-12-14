@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     spatcat_catalog_token: SecretStr = SecretStr("")
     spatcat_analysis_token: SecretStr = SecretStr("")
     spatcat_timeout_seconds: float = Field(default=60, ge=1, le=300)
+    # Shared by direct map-provider and NLDI requests; not Catalog/Analysis.
     spatcat_provider_tls_trust: Literal["default", "system"] = "default"
 
     # ── Dataset API keys ──────────────────────────────────────────────────────

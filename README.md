@@ -42,7 +42,7 @@ available through MCP discovery.
 | `usgs_spatcat_query_attributes` | Apply restricted attribute filters to Esri layers | `layer_ids`, `where`, `out_fields` (default `*`), `max_results` (default 100 per layer) |
 | `usgs_spatcat_list_analysis_modules` | Discover available analysis modules | Use returned IDs rather than assuming a fixed module list |
 | `usgs_spatcat_analyze_point` | Run all or selected modules at a point | WGS84 `longitude`, `latitude`; optional `module_ids` |
-| `usgs_spatcat_create_map` | Display intersecting polygon layers in a direct-client MCP App | WGS84 rectangular `roi`, up to five `layer_ids`; optional per-layer sublayer selections |
+| `usgs_spatcat_create_map` | Display catalog features and NLDI watershed/network overlays in the same MCP App | WGS84 rectangular `roi`, optional `layer_ids` and `nldi`; up to five total layers/overlays |
 | `usgs_spatcat_test_map_rendering` | Test the Leaflet MCP App with fixed synthetic polygons, without API calls | No arguments |
 
 The server does **not** convert files, upload to S3, register layers, edit catalog
@@ -317,17 +317,70 @@ Call `usgs_spatcat_create_map` from an MCP Apps-capable direct client:
 }
 ```
 
-The packaged `ui://spatcat/map` resource uses bundled Leaflet 1.9.4 and shows polygon layers, ROI, visibility
-toggles, pan/zoom controls and per-layer outcomes. It makes no external requests,
-uses no basemap, and uses Leaflet's geographic viewer (not for distance
-or area measurement). Full intersecting polygons are retained, without local
-clipping or simplification. Arbitrary attributes are withheld. Geometry travels
+The packaged `ui://spatcat/map` resource uses bundled Leaflet 1.9.4 and shows vector layers, ROI, visibility
+toggles, pan/zoom controls and per-layer outcomes. Optional basemaps request tiles
+from the fixed USGS basemap origin; vector retrieval is server-side. Leaflet's
+geographic viewer is not for distance or area measurement. Full intersecting
+catalog polygons are retained, without local clipping or simplification.
+Arbitrary attributes are withheld. Geometry travels
 in app-facing result metadata; unsupported clients receive a concise summary.
 
 Five layers and five polygon sublayers per layer are allowed. Esri defaults must
 resolve to polygon sublayers; explicit selection is recommended for umbrella
 layers. Feature/position/response budgets and deadlines can omit results, always
 with a partial, not-renderable or failed outcome. Upstream completeness is unknown.
+
+#### NLDI overlays on the existing tool
+
+To map a streamgage's upstream watershed, river network and connected streamgages:
+
+```json
+{
+  "roi": {"west": -90, "south": 42, "east": -89, "north": 44},
+  "layer_ids": [],
+  "nldi": {
+    "site_id": "USGS-05428500",
+    "distance_km": 50,
+    "overlays": ["basin", "upstream_flowlines", "streamgages"]
+  },
+  "title": "Upstream watershed and streamgages"
+}
+```
+
+Use catalog IDs in `layer_ids` to combine catalog layers with NLDI on one map.
+The combined total cannot exceed five. `layer_ids` may be omitted or empty only
+when `nldi` is supplied. Existing catalog-only calls are unchanged. NLDI is opt-in;
+there is no separate tool and no browser fetch permission added.
+
+`site_id` must be a registered USGS streamgage ID (`USGS-` plus 8–15 digits).
+All three overlays are selected by default; select a subset with `overlays`.
+River and streamgage navigation uses upstream with tributaries (`UT`), with a
+default 50 km distance, greater than zero and at most 100 km. The streamgage layer
+includes the starting site and deduplicates colocated upstream results.
+Linked sites are indexed by catchment and need not lie directly on a flowline.
+
+`basin` requests a simplified **full upstream basin**, using whole catchments:
+the navigation distance does not bound it, and it is not a precise point-specific
+delineation. The ROI controls the initial viewport, not NLDI selection or clipping.
+Pan/zoom to inspect features outside it. Flowlines are standard WGS84 GeoJSON
+lines; no new line inputs are enabled on unrelated analysis tools.
+
+Requests go server-side to `https://api.water.usgs.gov/nldi/linked-data`, without
+credentials, redirects or automatic retries. NLDI shares the existing
+`SPATCAT_PROVIDER_TLS_TRUST` option with direct map-provider requests: set it to
+`system` in the server environment and reconnect to use verified OS-managed trust.
+Default remains `default`; no separate NLDI setting or automatic fallback is used.
+Each request has a 30-second
+deadline and 5 MB decoded-response limit. Existing map-wide 90-second deadline,
+two-concurrent-layer limit, 100,000-position budget and 200 displayed features per
+layer apply. Dense networks can therefore be partial; review omission counts.
+Failures in one overlay do not discard other successful layers. Raw properties
+are withheld, and geometry defaults to app metadata; the existing explicit
+`structured_compat` delivery option also works for NLDI.
+
+See [the NLDI decision](docs/decisions/0017-add-nldi-overlays-to-existing-map-tool.md).
+AI-assisted implementation requires human review and real MCP Apps client
+acceptance before production deployment.
 
 Layer summaries distinguish `loaded`, `partial` (some displayed with omissions),
 `empty` (zero entries returned), `not_renderable` (entries returned but none
@@ -400,7 +453,7 @@ Goose settings changes. See [ADR-0012](docs/decisions/0012-use-explicit-structur
 
 For operator-managed OS trust, set `SPATCAT_PROVIDER_TLS_TRUST=system` in the
 server's local environment and reconnect. Default remains `default`. This affects
-provider requests only and preserves certificate/hostname verification and public
+direct map-provider and NLDI requests and preserves certificate/hostname verification and public
 destination pinning. It does not alter Catalog/Analysis trust, enable proxies or
 import certificates. Local comparison on the issued MacBook confirmed OS trust
 reached provider metadata where certifi failed code 20; real map acceptance still

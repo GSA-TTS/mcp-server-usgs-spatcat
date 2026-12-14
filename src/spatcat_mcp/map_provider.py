@@ -60,7 +60,7 @@ def provider_entry(layer_id):
 
 
 def provider_transport():
-    """Explicit provider-only OS trust; never globally inject or fall back."""
+    """Shared map-provider/NLDI OS trust; never globally inject or fall back."""
     mode = api.settings.spatcat_provider_tls_trust
     if mode == "default":
         return api.transport()
