@@ -9,6 +9,7 @@ dependencies = [
     "httpx>=0.27.0",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
+    "truststore==0.10.5",
 ]
 
 [project.scripts]
@@ -21,13 +22,14 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/spatcat_mcp"]
+exclude = ["**/node_modules/**"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "skills" = "spatcat_mcp/_skills"
 
 [tool.hatch.build.targets.sdist]
 include = ["/src/spatcat_mcp/**", "/skills/**", "/tests/**", "/pyproject.toml", "/README.md", "/LICENSE"]
-exclude = ["/.agents/**"]
+exclude = ["/.agents/**", "**/node_modules/**"]
 
 [dependency-groups]
 # Dev + eval-only deps. Install with `uv sync --group dev`.

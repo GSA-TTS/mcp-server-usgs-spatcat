@@ -9,12 +9,13 @@ them into `register_resources(mcp)`.
 
 from __future__ import annotations
 
-from spatcat_mcp.resources import example
+from spatcat_mcp.resources import example, map_app
 
 
 def register_resources(mcp) -> None:
     """Register all resources with the MCP server."""
     example.register(mcp)
+    map_app.register(mcp)
 
 
 __all__ = ["register_resources"]

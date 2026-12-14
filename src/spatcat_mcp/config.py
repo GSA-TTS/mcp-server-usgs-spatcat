@@ -6,6 +6,8 @@ Every field can be overridden by an environment variable of the same name
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -35,6 +37,7 @@ class Settings(BaseSettings):
     spatcat_catalog_token: SecretStr = SecretStr("")
     spatcat_analysis_token: SecretStr = SecretStr("")
     spatcat_timeout_seconds: float = Field(default=60, ge=1, le=300)
+    spatcat_provider_tls_trust: Literal["default", "system"] = "default"
 
     # ── Dataset API keys ──────────────────────────────────────────────────────
     # Add a typed field for each API key your tools need, then read it from

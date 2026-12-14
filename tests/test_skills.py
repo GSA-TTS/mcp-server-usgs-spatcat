@@ -26,7 +26,7 @@ async def test_skill_extension_discovery_and_verified_retrieval():
         skill = await client.read_skill(URI)
         assert skill.files == {"SKILL.md": SOURCE.read_bytes()}
         assert "GeoParquet" in skill.description
-        assert len(await client.list_tools()) == 10
+        assert len(await client.list_tools()) == 12
         collection = await client.read_skill(COLLECTION_URI)
         assert collection.files == {
             "SKILL.md": (COLLECTION / "SKILL.md").read_bytes(),

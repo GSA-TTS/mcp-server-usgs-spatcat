@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from spatcat_mcp.tools import (
     analyze_point,
+    create_map,
     distance_to_layers,
     get_layer,
     get_native_resolution,
@@ -22,6 +23,7 @@ from spatcat_mcp.tools import (
     list_spatial_layers,
     query_attributes,
     search_layers,
+    test_map_rendering,
 )
 
 
@@ -38,6 +40,8 @@ def register_tools(mcp) -> None:
         query_attributes,
         list_analysis_modules,
         analyze_point,
+        create_map,
+        test_map_rendering,
     ):
         module.register(mcp)
 

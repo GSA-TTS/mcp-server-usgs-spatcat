@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import re
 from enum import Enum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -64,16 +64,19 @@ class Geometry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: Literal["Point", "Polygon", "MultiPolygon"]
     coordinates: list[Any]
+    max_positions: ClassVar[int] = 10000
+    max_rings: ClassVar[int | None] = None
 
     @model_validator(mode="after")
     def validate_coordinates(self) -> Geometry:
         count = 0
+        ring_count = 0
 
         def position(value: Any) -> None:
             nonlocal count
             count += 1
-            if count > 10000:
-                raise ValueError("Geometry exceeds 10000 positions; simplify it.")
+            if count > self.max_positions:
+                raise ValueError(f"Geometry exceeds {self.max_positions} positions.")
             if not isinstance(value, list) or len(value) != 2:
                 raise ValueError("Each position must contain longitude and latitude.")
             for coordinate, bound in zip(value, (180, 90), strict=True):
@@ -86,9 +89,13 @@ class Geometry(BaseModel):
                     raise ValueError("Coordinates must be finite WGS84 numbers.")
 
         def polygon(rings: Any) -> None:
+            nonlocal ring_count
             if not isinstance(rings, list) or not rings:
                 raise ValueError("Polygon must contain at least one ring.")
             for ring in rings:
+                ring_count += 1
+                if self.max_rings is not None and ring_count > self.max_rings:
+                    raise ValueError("Geometry exceeds ring budget.")
                 if not isinstance(ring, list) or len(ring) < 4:
                     raise ValueError("Polygon rings require at least four positions.")
                 for point in ring:

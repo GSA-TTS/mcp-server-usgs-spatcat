@@ -21,6 +21,19 @@ from spatcat_mcp.models import ToolResult
 from spatcat_mcp.utils import MAX_RESPONSE_BYTES, _validate_relative_path
 
 
+class ResponseTooLarge(ToolError):
+    """Bounded stream failure: observed bytes are a lower bound, not total size."""
+
+    def __init__(self, observed_bytes: int, limit_bytes: int):
+        self.observed_bytes = observed_bytes
+        self.limit_bytes = limit_bytes
+        super().__init__(
+            f"response_too_large: Decoded JSON response exceeded {limit_bytes:,} "
+            f"bytes; at least {observed_bytes:,} bytes observed before stopping. "
+            "Full response size and feature counts are unknown."
+        )
+
+
 class SafeHTTPLogFilter(logging.Filter):
     """Prevent library diagnostics from exposing URLs, headers, or payloads."""
 
@@ -152,9 +165,8 @@ async def request(
                     content = bytearray()
                     async for chunk in response.aiter_bytes():
                         if len(content) + len(chunk) > MAX_RESPONSE_BYTES:
-                            raise ToolError(
-                                "response_too_large: Narrow the layer selection, "
-                                "geometry, fields, or result limit."
+                            raise ResponseTooLarge(
+                                len(content) + len(chunk), MAX_RESPONSE_BYTES
                             )
                         content.extend(chunk)
                     data = json.loads(content)

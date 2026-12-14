@@ -1,0 +1,10 @@
+{
+  "name": "spatcat-map-app-assets",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "check": "node build.cjs --check"
+  },
+  "dependencies": {"leaflet": "1.9.4"}
+}

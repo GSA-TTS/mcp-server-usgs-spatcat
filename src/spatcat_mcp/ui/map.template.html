@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catalog polygon map</title>
+<style>/* LEAFLET_CSS */</style>
+<script>/* LEAFLET_JS */</script>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 12px; }
+button { padding: 8px; margin: 3px; }
+#map { width: 100%; height: 540px; background: #f0f2f4; }
+label { display: block; padding: 4px; }
+#status, #detail, #layer-details { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h2 id="title">Catalog polygon map</h2>
+<p id="status" role="status" aria-live="polite">Connecting to MCP Apps host…</p>
+<p id="delivery" role="status" aria-live="polite">Delivery diagnostics: waiting for tool result.</p>
+<div aria-label="Map controls">
+<button id="fit">Fit ROI</button><button id="in" aria-label="Zoom in">+</button>
+<button id="out" aria-label="Zoom out">−</button>
+<button id="left" aria-label="Pan west">←</button><button id="right" aria-label="Pan east">→</button>
+<button id="up" aria-label="Pan north">↑</button><button id="down" aria-label="Pan south">↓</button>
+</div>
+<div id="map" role="region" aria-label="Interactive polygon map"></div>
+<label for="basemap">Basemap
+<select id="basemap"><option value="none">None (no tile requests)</option>
+<option value="usgs-topo">USGS Topo</option></select></label>
+<p id="basemap-status" role="status" aria-live="polite">Basemap off. Choosing USGS Topo sends viewport tile requests to USGS.</p>
+<p id="basemap-credit" hidden>USGS The National Map: National Boundaries Dataset, 3DEP Elevation Program, Geographic Names Information System, National Hydrography Dataset, National Land Cover Database, National Structures Dataset, and National Transportation Dataset; USGS Global Ecosystems; U.S. Census Bureau TIGER/Line data; USFS Road data; Natural Earth Data; U.S. Department of State HIU; NOAA National Centers for Environmental Information. Data refreshed September 4, 2026-v1.2</p>
+<fieldset id="legend"><legend>Layers</legend></fieldset>
+<section id="layer-details" aria-label="Layer details"><h3>Layer details</h3></section>
+<p id="detail" aria-live="polite">Select a polygon for its layer identity.</p>
+<p>Leaflet geographic viewer, not a distance or area measurement. Basemap is optional.
+Full intersecting polygons, not locally clipped. Coverage completeness is unknown.</p>
+<script>
+"use strict";
+const status = document.getElementById("status");
+const colors = ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#a08000"];
+let data = null, map = null, roiLayer = null, layers = [], ready = false, hostOrigin = null;
+let basemap = null, tileTimer = null, tileErrors = 0;
+const basemapStatus = document.getElementById("basemap-status");
+function stopBasemap() {
+  clearTimeout(tileTimer); tileTimer = null;
+  if (basemap) { basemap.off(); map.removeLayer(basemap); basemap = null; }
+}
+function chooseBasemap() {
+  stopBasemap();
+  const selected = document.getElementById("basemap").value;
+  document.getElementById("basemap-credit").hidden = true;
+  if (selected === "none") {
+    basemapStatus.textContent = "Basemap off. Choosing USGS Topo sends viewport tile requests to USGS."; return;
+  }
+  if (selected !== "usgs-topo") { basemapStatus.textContent = "Unsupported basemap selection; no tiles requested."; return; }
+  if (!map) { basemapStatus.textContent = "Waiting for valid map data before requesting tiles."; return; }
+  tileErrors = 0;
+  document.getElementById("basemap-credit").hidden = false;
+  const tiles = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+    tileSize: 256, minZoom: 0, maxNativeZoom: 16, maxZoom: 20,
+    noWrap: true, keepBuffer: 0, updateWhenIdle: true, updateWhenZooming: false,
+    referrerPolicy: "no-referrer", attribution: "USGS The National Map; contributors credited below"
+  });
+  basemap = tiles;
+  tiles.on("loading", () => {
+    clearTimeout(tileTimer); tileErrors = 0;
+    basemapStatus.textContent = "Loading USGS Topo tiles…";
+    tileTimer = setTimeout(() => {
+      if (basemap !== tiles) return;
+      stopBasemap();
+      basemapStatus.textContent = "USGS Topo timed out; tiles stopped. Polygons remain available. Select None then USGS Topo to retry.";
+    }, 15000);
+  });
+  tiles.on("tileerror", () => {
+    tileErrors++;
+    basemapStatus.textContent = "USGS Topo tile failed. Check host CSP/network or service availability; polygons remain available.";
+  });
+  tiles.on("load", () => {
+    clearTimeout(tileTimer); tileTimer = null;
+    basemapStatus.textContent = tileErrors ? "Some USGS Topo tiles failed; polygons remain available." : "USGS Topo tiles loaded.";
+  });
+  tiles.addTo(map);
+}
+document.getElementById("basemap").addEventListener("change", () => {
+  chooseBasemap(); requestAppSize();
+});
+const notify = (method, params = {}) => window.parent.postMessage(
+  {jsonrpc: "2.0", method, params}, !hostOrigin || hostOrigin === "null" ? "*" : hostOrigin);
+const setStatus = text => { status.textContent = text; };
+function requestAppSize() {
+  if (!ready) return;
+  notify("ui/notifications/size-changed", {
+    height: Math.ceil(document.body.scrollHeight * 1.10),
+    width: document.body.clientWidth
+  });
+}
+function roiBounds() {
+  const r = data.roi;
+  return [[r.south, r.west], [r.north, r.east]];
+}
+function clearLayers() {
+  if (!map) return;
+  layers.forEach(layer => map.removeLayer(layer));
+  layers = [];
+  if (roiLayer) map.removeLayer(roiLayer);
+  roiLayer = null;
+}
+function validPayload(value) {
+  if (!value || value.version !== 1 || typeof value.title !== "string" ||
+      !Array.isArray(value.layers) || value.layers.length > 5) return false;
+  const r = value.roi;
+  if (!r || ![r.west,r.east,r.south,r.north].every(Number.isFinite) ||
+      r.west >= r.east || r.south >= r.north || r.west < -180 || r.east > 180 ||
+      r.south < -90 || r.north > 90) return false;
+  let positions = 0;
+  try { if (new TextEncoder().encode(JSON.stringify(value)).length > 5000000) return false; }
+  catch { return false; }
+  const ringValid = ring => Array.isArray(ring) && ring.length >= 4 && ring.every(p => {
+    positions++; return positions <= 100000 && Array.isArray(p) && p.length === 2 &&
+      p.every(Number.isFinite) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
+  });
+  const polygonValid = polygon => Array.isArray(polygon) && polygon.length > 0 && polygon.every(ringValid);
+  const pointValid = p => {
+    positions++;
+    return positions <= 100000 && Array.isArray(p) && p.length === 2 &&
+      p.every(Number.isFinite) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
+  };
+  let rings = 0;
+  const boundedPolygon = polygon => {
+    if (!Array.isArray(polygon)) return false;
+    rings += polygon.length;
+    return rings <= 500 && polygonValid(polygon);
+  };
+  return value.layers.every(layer => typeof layer.name === "string" &&
+    typeof layer.layer_id === "string" && typeof layer.status === "string" &&
+    Array.isArray(layer.warnings) && layer.warnings.every(w => typeof w === "string") &&
+    Array.isArray(layer.features) && layer.features.length <= 200 && layer.features.every(f => {
+      const g = f && f.geometry;
+      rings = 0;
+      return g && (g.type === "Point" ? pointValid(g.coordinates) : g.type === "Polygon" ? boundedPolygon(g.coordinates) :
+        g.type === "MultiPolygon" && Array.isArray(g.coordinates) && g.coordinates.every(boundedPolygon));
+    }));
+}
+function render(value) {
+  if (value == null) { setStatus("Map payload missing from host tool result. Reconnect the server and retry the synthetic rendering test."); return; }
+  if (!validPayload(value)) { setStatus("Invalid map payload received from host."); return; }
+  data = value;
+  const firstRender = !map;
+  if (!map) map = L.map("map", {zoomControl: false, minZoom: 0, maxZoom: 20});
+  clearLayers();
+  // Set center and zoom before adding vector renderers.
+  map.fitBounds(roiBounds(), {animate: false});
+  document.getElementById("title").textContent = data.title;
+  const legend = document.getElementById("legend");
+  legend.replaceChildren(); const heading = document.createElement("legend");
+  heading.textContent = "Layers"; legend.append(heading);
+  const details = document.getElementById("layer-details");
+  details.replaceChildren(); const detailsHeading = document.createElement("h3");
+  detailsHeading.textContent = "Layer details"; details.append(detailsHeading);
+  data.layers.forEach((layer, index) => {
+    const label = document.createElement("label"), checkbox = document.createElement("input");
+    checkbox.type = "checkbox"; checkbox.id = `layer-${index}`; checkbox.checked = true;
+    const vector = L.geoJSON({type: "FeatureCollection", features: layer.features}, {
+      pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+        radius: 6, color: colors[index], fillColor: colors[index], fillOpacity: .8, weight: 2
+      }),
+      style: () => ({color: colors[index], weight: 2, fillOpacity: .3, fillRule: "evenodd"}),
+      onEachFeature: (feature, polygon) => {
+        const popup = document.createElement("span");
+        popup.textContent = `${layer.name} (${layer.layer_id}). Attributes withheld.`;
+        polygon.bindPopup(popup);
+        polygon.on("click", () => { document.getElementById("detail").textContent = popup.textContent; });
+      }
+    }).addTo(map);
+    layers.push(vector);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) vector.addTo(map); else map.removeLayer(vector);
+    }); label.append(checkbox);
+    const text = document.createElement("span"); text.style.color = colors[index];
+    const displayNames = {
+      "e4e0f051-bc9a-4755-806a-0c07946668e9": "USACE Civil Work District Boundary",
+      "7782e817-9b82-4241-a608-305ac78a88e7": "USACE Regulatory District Boundary",
+      "d887b65d-7dff-4a8c-a40d-48257892e495": "USACE Military District Boundary",
+      "754f569e-f9ec-424c-8423-a4b4a97cec2c": "USACE District Offices",
+      "a19ca264-023f-42d9-a73d-eda2997156c1": "USACE Division Offices"
+    };
+    const displayName = Object.prototype.hasOwnProperty.call(displayNames, layer.layer_id) ?
+      displayNames[layer.layer_id] : layer.name;
+    text.textContent = displayName;
+    label.append(text); legend.append(label);
+    const outcome = document.createElement("p");
+    outcome.textContent = `${layer.name}: ${layer.status}; returned ${layer.features_returned ?? "unknown"}, displayed ${layer.features.length}, omitted ${layer.features_omitted ?? "unknown"}. ${layer.warnings.join(" ")}`;
+    details.append(outcome);
+  });
+  setStatus(`Displaying ${data.layers.reduce((n,l) => n+l.features.length,0)} features. Review each layer outcome below.`);
+  roiLayer = L.rectangle(roiBounds(), {color: "#333", weight: 2, dashArray: "6 4", fill: false, interactive: false}).addTo(map);
+  map.invalidateSize();
+  if (firstRender) chooseBasemap();
+  requestAppSize();
+}
+document.getElementById("fit").onclick = () => { if (map && data) map.fitBounds(roiBounds()); };
+document.getElementById("in").onclick = () => { if (map) map.zoomIn(); };
+document.getElementById("out").onclick = () => { if (map) map.zoomOut(); };
+for (const [id,x,y] of [["left",-.2,0],["right",.2,0],["up",0,.2],["down",0,-.2]]) {
+  document.getElementById(id).onclick = () => { if (map) { const size = map.getSize(); map.panBy([x*size.x, -y*size.y]); } };
+}
+const timer = setTimeout(() => setStatus("MCP Apps host did not initialize. Use the tool's text summary."), 15000);
+function onMessage(event) {
+  if (event.source !== window.parent || (hostOrigin !== null && event.origin !== hostOrigin)) return;
+  const m = event.data;
+  if (!m || m.jsonrpc !== "2.0") return;
+  if (m.id === "spatcat-init" && !ready) {
+    clearTimeout(timer);
+    if (!m.result || m.result.protocolVersion !== "2026-01-26") {
+      setStatus("Host initialization failed or protocol unsupported."); return;
+    }
+    hostOrigin = event.origin;
+    // Opaque sandbox origins require '*' as target, but source remains pinned.
+    ready = true; notify("ui/notifications/initialized"); setStatus("Waiting for map result…");
+    requestAppSize();
+    return;
+  }
+  if (!ready) return;
+  if (m.method === "ui/notifications/tool-result") {
+    try {
+      const params = m.params;
+      document.getElementById("delivery").textContent = deliveryDiagnostics(params);
+      const metadata = params && params._meta && params._meta["spatcat/map"];
+      const structured = params && params.structuredContent;
+      // Synthetic fallback remains separate from explicit real-data opt-in.
+      const fixture = structured && structured.synthetic === true &&
+        structured.synthetic_map && structured.synthetic_map.synthetic === true ?
+        structured.synthetic_map : undefined;
+      const compat = structured && structured.geometry_delivery === "structured_compat" &&
+        structured.map_compat && structured.map_compat.version === 1 &&
+        structured.map_compat.delivery === "structured_compat" &&
+        structured.map_compat.map && structured.map_compat.map.version === 1 &&
+        structured.map_compat.map.synthetic !== true ? structured.map_compat.map : undefined;
+      render(metadata == null ? (fixture === undefined ? compat : fixture) : metadata);
+    }
+    catch { setStatus("Map rendering failed: invalid payload."); }
+  } else if (m.method === "ui/notifications/tool-cancelled") setStatus("Map query cancelled.");
+  else if (m.method === "ui/notifications/host-context-changed") { if (map) map.invalidateSize(); }
+  else if (m.method === "ping" && m.id !== undefined) {
+    window.parent.postMessage({jsonrpc:"2.0",id:m.id,result:{}}, hostOrigin === "null" ? "*" : hostOrigin);
+  } else if (m.method === "ui/resource-teardown" && m.id !== undefined) {
+    window.removeEventListener("message", onMessage); clearTimeout(timer);
+    stopBasemap();
+    if (map) { map.remove(); map = null; }
+    window.parent.postMessage({jsonrpc:"2.0",id:m.id,result:{}}, hostOrigin === "null" ? "*" : hostOrigin);
+  }
+}
+function deliveryDiagnostics(params) {
+  const kind = value => value === undefined ? "absent" : value === null ? "null" :
+    Array.isArray(value) ? "array" : typeof value;
+  const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const fields = (value, prefix) => {
+    const meta = object(value) ? value._meta : undefined;
+    const structured = object(value) ? value.structuredContent : undefined;
+    return [`${prefix}=${kind(value)}`, `${prefix}._meta=${kind(meta)}`,
+      `${prefix}.map=${kind(object(meta) ? meta["spatcat/map"] : undefined)}`,
+      `${prefix}.structuredContent=${kind(structured)}`];
+  };
+  // Only fixed known envelope locations; never list keys, values or geometry.
+  const report = fields(params, "params");
+  for (const key of ["result", "toolResult"]) {
+    report.push(...fields(object(params) ? params[key] : undefined, key));
+  }
+  report.push(`params.content=${kind(object(params) ? params.content : undefined)}`);
+  return "Delivery diagnostics v1: " + report.join("; ") + ". No payload values shown.";
+}
+window.addEventListener("message", onMessage);
+window.parent.postMessage({jsonrpc:"2.0",id:"spatcat-init",method:"ui/initialize",params:{
+  protocolVersion:"2026-01-26",appInfo:{name:"Spatcat polygon map",version:"1.0.0"},
+  appCapabilities:{availableDisplayModes:["inline"]}
+}}, "*");
+</script>
+</body>
+</html>

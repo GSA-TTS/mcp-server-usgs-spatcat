@@ -98,7 +98,7 @@ def test_routes_register_without_error():
 
 @pytest.mark.asyncio
 async def test_core_tools_are_discoverable():
-    """Exactly the ten approved tools are registered."""
+    """Exactly the twelve approved tools are registered."""
     tools = await mcp.list_tools()
     tool_names = {t.name for t in tools}
     assert tool_names == {
@@ -114,6 +114,8 @@ async def test_core_tools_are_discoverable():
             "query_attributes",
             "list_analysis_modules",
             "analyze_point",
+            "create_map",
+            "test_map_rendering",
         )
     }
 
