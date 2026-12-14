@@ -98,7 +98,8 @@ def register(mcp: FastMCP) -> None:
         No arguments, credentials, catalog queries, or server network requests.
         Server execution is network-free. The App defaults to USGS Topo and
         requests external viewport tiles on valid render; None disables basemaps,
-        and USGS Imagery is available. No attributes or credentials sent to tiles.
+        and USGS Imagery/Shaded Relief are available. No attributes or credentials
+        sent to tiles.
         Expect
         two synthetic features: a polygon with an unfilled hole and a multipart
         polygon with two pieces. Test toggles, zoom, pan and Fit ROI. Text-only

@@ -8,6 +8,30 @@ last_updated: "2026-12-14"
 
 # Polygon MCP App work tracking
 
+## MAP-44 — Fixed USGS Shaded Relief basemap (approved; verification in progress)
+
+User confirmed "shaded relief works great!" and explicitly requested commit.
+Records user-observed relief acceptance, not independent agent browser validation.
+AI agent commits only relief increment and documentation, preserving other work.
+No push/deployment/Goose settings changes; human production review still required.
+
+User redirected basemap choice from Imagery Topo to Shaded Relief, supplied exact
+USGSShadedReliefOnly metadata and approved scoped addition. AI agent added selector/
+fixed registry entry, exact plain-text USGS3DEP/EROS GMTED2010 credit, native1–16;
+Topo default/Imagery/None, safe removal lifecycle, zoom updates, diagnostics,
+timeouts/CSP/geometry/trust unchanged. No new dependencies/hosts or settings edit.
+Metadata operator-supplied; agent shared DNS source blocked, live tile loading pending.
+Tests cover exact URL/credit/options, success/error/timeout, diagnostics and return
+to Topo; docs/ADR0016 and generated HTML included. Not raw elevation or uniform
+freshness/resolution claim; oceans intentionally unfilled. Human review required.
+
+MAP-44 verification:308 pytest,Node lifecycle/UI tests,Ruff lint/format57 files,
+asset freshness,offline sdist/wheel and git diff --check PASS. Existing pytest-asyncio
+warning; dedicated scanners/remote CI not run. Actual Goose relief tile loading/
+switching/zoom/credit pending, no live browser pass claimed. No commit/push/deploy
+or Goose settings change. Rollback only new relief entry/tests/docs,regenerate HTML,
+preserve earlier imagery/switching fixes and all user work.
+
 ## Basemap increment user acceptance and commit authorization — 2026-12-14
 
 User confirmed "ok, that fixed it!" after removeLayer-before-off correction and

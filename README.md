@@ -276,7 +276,7 @@ remains false until independently observed. This test proves neither real USGS
 geometry retrieval nor catalog CRS correctness. It makes no authentication changes.
 
 The App's **Basemap** selector defaults to **USGS Topo** on valid rendering.
-**USGS Imagery** and **None** are also available. Both basemaps request tiles
+**USGS Imagery**, **USGS Shaded Relief**, and **None** are also available. Basemaps request tiles
 directly from `https://basemap.nationalmap.gov`; this discloses
 viewport tile coordinates and normal client network metadata to USGS. No API key,
 SpatCat query or proxy is used. Attribution appears below the map. Native tile
@@ -288,6 +288,10 @@ and viewer overzoom to 20. User-supplied metadata lists June 2024 service refres
 but capture vintages vary (including older NAIP/Alaska imagery). Refresh is not
 capture date; Alaska SPOT imagery has stated download licensing restrictions.
 No imagery download/export feature or uniform resolution/freshness claim is made.
+Shaded Relief uses the fixed USGSShadedReliefOnly service, native levels1–16,
+USGS 3DEP/EROS GMTED2010 credit and September2025 service refresh. It is terrain
+shading, not elevation measurements; oceans intentionally unfilled. Operator
+supplied metadata, real Goose tile acceptance pending.
 
 **Local renderer acceptance:** the separate
 [local Leaflet polygon test](tests/leaflet-demo/README.md) passed user browser

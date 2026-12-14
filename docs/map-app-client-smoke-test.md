@@ -10,6 +10,15 @@ last_updated: "2026-12-14"
 
 ## Current basemap behavior: default Topo and optional Imagery
 
+USGS Shaded Relief is also available (Topo remains default). Reconnect the server
+to load the resource, open a working map, then switch Topo -> Shaded Relief ->
+Imagery -> Topo. Verify relief tiles, exact USGS3DEP/EROS credit, loading/success
+status, consecutive wheel zooms, vector alignment and toggles. None removes tiles
+without removing features. Oceans may be unfilled intentionally; native zoom1–16,
+viewer20 overzooms cached detail. September2025 refresh is not elevation capture
+date. Same CSP/referrer/timeout/lifecycle safeguards; no raw elevation analysis.
+Operator metadata verified configuration, not independent live tile loading.
+
 Tile teardown now removes the layer from Leaflet before clearing its listeners,
 preserving internal remove-event cleanup. Reconnect and test Topo -> Imagery ->
 Topo with repeated wheel steps; mapZoom and tileZoom should agree below16 after
