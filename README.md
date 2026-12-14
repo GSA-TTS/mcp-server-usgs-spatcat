@@ -9,7 +9,7 @@ last_updated: "2026-11-30"
 # Spatial Data Catalog MCP Server
 
 Explore USGS Spatial Data Catalog layers and supported spatial analyses from an
-AI assistant. The server exposes ten read-only tools and two documentation skills
+AI assistant. The server exposes twelve read-only tools and two documentation skills
 using Python and FastMCP 4.2.5.
 
 ## About the Spatial Data Catalog
@@ -42,6 +42,8 @@ available through MCP discovery.
 | `usgs_spatcat_query_attributes` | Apply restricted attribute filters to Esri layers | `layer_ids`, `where`, `out_fields` (default `*`), `max_results` (default 100 per layer) |
 | `usgs_spatcat_list_analysis_modules` | Discover available analysis modules | Use returned IDs rather than assuming a fixed module list |
 | `usgs_spatcat_analyze_point` | Run all or selected modules at a point | WGS84 `longitude`, `latitude`; optional `module_ids` |
+| `usgs_spatcat_create_map` | Display intersecting polygon layers in a direct-client MCP App | WGS84 rectangular `roi`, up to five `layer_ids`; optional per-layer sublayer selections |
+| `usgs_spatcat_test_map_rendering` | Test the Leaflet MCP App with fixed synthetic polygons, without API calls | No arguments |
 
 The server does **not** convert files, upload to S3, register layers, edit catalog
 entries, or perform other catalog writes. Read-only analysis can still incur
@@ -253,7 +255,194 @@ change visibility, register the server in a hub, or deploy it. Review image-pull
 permissions separately and deploy an immutable digest rather than `latest`.
 Configure remote authentication/gateway safeguards before exposure.
 
+## Direct-client polygon map App
+
+### Test rendering without catalog queries
+
+Restart/reconnect the ordinary SpatCat server in an MCP Apps-capable host such as
+Goose, refresh tool discovery, and call **`usgs_spatcat_test_map_rendering`** with
+`{}`. No special server or fixture layer ID is needed. It returns two explicitly
+synthetic features in the same Leaflet App used by `create_map`, without network
+requests by default. Expected: a polygon with an unfilled hole, a multipart polygon with two
+pieces, dashed ROI, layer toggles and working pan/zoom/Fit ROI controls.
+
+Suggested Goose prompt: "Call usgs_spatcat_test_map_rendering once with no arguments.
+Display its actual MCP App, not a replacement image or HTML file. Report whether
+the interactive map appeared; text-only success is not a rendering pass."
+
+The server reports delivery counts, not browser confirmation; `rendering_confirmed`
+remains false until independently observed. This test proves neither real USGS
+geometry retrieval nor catalog CRS correctness. It makes no authentication changes.
+
+The App's **Basemap** selector defaults to **None**. Choose **USGS Topo** to
+request tiles directly from `https://basemap.nationalmap.gov`; this discloses
+viewport tile coordinates and normal client network metadata to USGS. No API key,
+SpatCat query or proxy is used. Attribution appears below the map. Native tile
+requests stop at zoom 16 (higher viewer zoom enlarges those tiles). A separate
+loading/error status keeps polygon outcomes intact. Goose must reload the updated
+resource and its CSP before testing the basemap.
+
+**Local renderer acceptance:** the separate
+[local Leaflet polygon test](tests/leaflet-demo/README.md) passed user browser
+acceptance. Goose testing has resumed using the regular-server tool above;
+the production resource uses bundled Leaflet with the existing Apps bridge.
+
+**Experimental:** diagnostics and server-side delivery are tested, but no real
+catalog polygon has been verified rendering in a direct client. Use the
+[synthetic client smoke test](docs/map-app-client-smoke-test.md) to isolate Goose
+App delivery from upstream geometry problems. The older development-only fixture
+entry point remains optional and is not for deployment.
+
+Call `usgs_spatcat_create_map` from an MCP Apps-capable direct client:
+
+```json
+{
+  "roi": {"west": -106.7, "south": 35.05, "east": -106.6, "north": 35.12},
+  "layer_ids": ["3126305d-8281-4384-8567-f6501e2f3534"],
+  "sublayer_selections": [
+    {"layer_id": "3126305d-8281-4384-8567-f6501e2f3534", "sublayers": [5]}
+  ],
+  "title": "Watershed query near Albuquerque"
+}
+```
+
+The packaged `ui://spatcat/map` resource uses bundled Leaflet 1.9.4 and shows polygon layers, ROI, visibility
+toggles, pan/zoom controls and per-layer outcomes. It makes no external requests,
+uses no basemap, and uses Leaflet's geographic viewer (not for distance
+or area measurement). Full intersecting polygons are retained, without local
+clipping or simplification. Arbitrary attributes are withheld. Geometry travels
+in app-facing result metadata; unsupported clients receive a concise summary.
+
+Five layers and five polygon sublayers per layer are allowed. Esri defaults must
+resolve to polygon sublayers; explicit selection is recommended for umbrella
+layers. Feature/position/response budgets and deadlines can omit results, always
+with a partial, not-renderable or failed outcome. Upstream completeness is unknown.
+
+Layer summaries distinguish `loaded`, `partial` (some displayed with omissions),
+`empty` (zero entries returned), `not_renderable` (entries returned but none
+displayed), and `failed` (query/download did not complete). `features_returned`,
+`features_displayed`, `features_omitted`, `features_reported_upstream`, and
+reason-specific `omissions` make zero-display outcomes explicit. Unknown counts
+are null, not zero. Primary omission counts reconcile; `secondary_limits` reports
+additional size blockers without double-counting omitted features.
+
+`geometry_measurements` reports maximum observed positions, Esri segments and
+rings per feature; `geometry_thresholds` states their limits. Known point/line
+and raster-only metadata produces `unsupported` before intersection. Missing
+geometry metadata produces `map_suitability.status: unknown`, not an invented
+polygon claim; zero returned entries cannot establish suitability. Indexed Esri
+FeatureServer URLs are not fetched directly in default Analysis mode, and unverified sublayer overrides
+are rejected. Upstream layer failures retain only allowlisted codes/numeric
+statuses; raw messages are withheld and may require private operator diagnostics.
+
+Map limits: 5,000,000 decoded upstream JSON bytes per response; 100,000 positions
+per feature, layer and whole map; 1,000 Esri topology segments and 500 rings per
+feature; 200 displayed features per layer; approximately 5,000,000 aggregate layer-payload
+bytes. Byte-limit issues include `observed_bytes_lower_bound`, `limit_bytes`, and
+null `full_response_bytes`. Stopping a stream cannot establish its total size or
+feature count. Smaller ROIs may select the same full polygons; no upstream
+pagination/generalization parameters are currently exposed by this tool.
+
+**Current limitation:** standard WGS84 GeoJSON and explicitly WKID-4326 Esri rings
+are supported; unmarked Esri shapes are omitted, not guessed from catalog source
+SRID. The watershed example currently returned unmarked rings in live testing,
+so it demonstrates the warning path, not a verified rendered map. DC tests of
+WBD sublayer 6 exceeded the upstream byte cap even for a small ROI. USACE Civil
+Works and Regulatory boundaries returned polygons, all omitted for missing CRS;
+those shapes also exceeded geometry limits. These selections are currently
+blocked/unvalidated, not known-good rendering examples. No live polygon-rendering
+smoke test is yet confirmed. Complex Esri
+topology is rejected rather than silently repaired. Gateway integration and live
+direct-client acceptance remain pending; see [work tracking](docs/map-app-work.md)
+and [ADR-0006](docs/decisions/0006-use-direct-client-polygon-map-app.md).
+
+### First real provider overlay (explicit opt-in)
+
+Registered provider mode also supports USACE District Offices
+`754f569e-f9ec-424c-8423-a4b4a97cec2c` and Division Offices
+`a19ca264-023f-42d9-a73d-eda2997156c1` as WGS84 point overlays. Circle markers
+use bundled Leaflet, no extra assets. Points and polygons can share a map with
+independent toggles and feature-neutral counts; existing budgets and explicit
+compatibility/trust choices remain. Office attributes remain withheld. See client
+procedure for CONUS office and mixed regional tests; Goose acceptance pending.
+
+Provider mode accepts three registered boundary entries and two office-point entries in the
+[verified ArcGIS cohort](docs/arcgis-map-cohort.md): Civil Works
+`e4e0f051-bc9a-4755-806a-0c07946668e9`, Regulatory
+`7782e817-9b82-4241-a608-305ac78a88e7`, Military
+`d887b65d-7dff-4a8c-a40d-48257892e495`. They share one USACE FeatureServer, not
+independent providers. Civil Works/Regulatory Charleston and Military Albuquerque
+are verified backend samples; suitability depends on ROI/current data. Up to five
+registered layers use existing concurrent retrieval/budgets, no sublayer overrides.
+See cohort client acceptance for the two-layer Charleston overlay. Analysis and
+metadata-only defaults unchanged; no arbitrary source URLs fetched.
+
+For hosts that omit real map metadata, explicit per-call
+`"geometry_delivery": "structured_compat"` duplicates the bounded map into
+structured content as well as metadata. **This makes real coordinates available
+to model context, history and host logs.** Use only with informed approval and
+appropriate data classification. Default is `metadata`, retaining geometry-free
+structured summaries. App fallback requires versioned explicit opt-in markers;
+metadata takes precedence and invalid metadata is never replaced. Synthetic
+fallback stays separate. No raw provider attributes/limit increases/network or
+Goose settings changes. See [ADR-0012](docs/decisions/0012-use-explicit-structured-map-compatibility.md).
+
+For operator-managed OS trust, set `SPATCAT_PROVIDER_TLS_TRUST=system` in the
+server's local environment and reconnect. Default remains `default`. This affects
+provider requests only and preserves certificate/hostname verification and public
+destination pinning. It does not alter Catalog/Analysis trust, enable proxies or
+import certificates. Local comparison on the issued MacBook confirmed OS trust
+reached provider metadata where certifi failed code 20; real map acceptance still
+requires the call below. See [ADR-0011](docs/decisions/0011-use-opt-in-system-trust-for-provider-tls.md).
+
+SpatCat is the catalog; this narrowly scoped path queries the verified underlying
+USACE source. Analysis remains the default. Call:
+
+```json
+{
+  "roi": {"west": -79.932, "south": 32.775, "east": -79.930, "north": 32.777},
+  "layer_ids": ["e4e0f051-bc9a-4755-806a-0c07946668e9"],
+  "geometry_source": "provider",
+  "title": "Real USACE boundary — Charleston selection"
+}
+```
+
+Provider mode supports only the five registered catalog/source pairs, without sublayer
+overrides or automatic fallback. Server queries the fixed public HTTPS ArcGIS
+layer with explicit WGS84 output, validates the collection CRS, count/page
+agreement and polygon metadata, and discards provider properties. Requests carry
+no Catalog/Analysis credentials, follow no redirects, and have 30-second/5 MB
+caps. A count over 200 fails rather than attempting unbounded pagination.
+Existing geometry/map budgets still apply; no clipping or simplification occurs.
+
+Live backend verification on 2026-12-14: one returned/displayed Polygon, zero
+omitted, 7,698 positions, 284,211 response bytes and approximately 301 KB map
+payload. This Charleston-selected sample is distinct from the blocked DC Analysis
+sample above. Completeness remains unknown; count/page agreement is not an atomic
+snapshot guarantee. USACE Pittsburgh District credit appears in layer text.
+
+Real geometry remains **metadata-only**; the synthetic structured fallback is
+unchanged. Real Goose delivery/rendering is not yet confirmed. The full boundary
+extends well beyond the tiny ROI: zoom out/pan to see it; Fit ROI returns to the
+small selection. See [acceptance procedure](docs/map-app-client-smoke-test.md)
+and [ADR-0010](docs/decisions/0010-use-validated-provider-query-for-first-polygon-overlay.md).
+
 ## Verification
+
+To rebuild the production map resource after editing its template:
+
+```bash
+npm --prefix src/spatcat_mcp/ui ci --ignore-scripts --no-fund
+npm --prefix src/spatcat_mcp/ui run build
+npm --prefix src/spatcat_mcp/ui run check
+```
+
+Commit the generated `map.html` and `LEAFLET-LICENSE.txt` alongside the template.
+Python/container builds use these checked-in assets without npm. No CDN or
+external basemap is used. The npm directories are excluded from wheel/sdist builds.
+
+Node.js is required for the dependency-free map UI bridge regression test, which
+is included in the Python test suite. No npm install or external UI assets are needed.
 
 For the Linux environment:
 
