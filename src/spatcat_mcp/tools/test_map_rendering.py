@@ -96,7 +96,9 @@ def register(mcp: FastMCP) -> None:
         """Test Leaflet rendering inside an MCP Apps host with fixed polygons.
 
         No arguments, credentials, catalog queries, or server network requests.
-        The App defaults to no basemap; choosing USGS Topo requests external tiles.
+        Server execution is network-free. The App defaults to USGS Topo and
+        requests external viewport tiles on valid render; None disables basemaps,
+        and USGS Imagery is available. No attributes or credentials sent to tiles.
         Expect
         two synthetic features: a polygon with an unfilled hole and a multipart
         polygon with two pieces. Test toggles, zoom, pan and Fit ROI. Text-only

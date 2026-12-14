@@ -249,6 +249,10 @@ def test_ui_source_security_and_package_configuration():
         "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
         "approved-usgs-tiles",
     )
+    html = html.replace(
+        "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+        "approved-usgs-imagery",
+    )
     for prohibited in ("innerHTML", "fetch(", "http://", "https://", "eval("):
         # SVG namespace is an identifier, not a network request.
         assert prohibited not in html.replace('"http://www.w3.org/2000/svg"', '"svg"')

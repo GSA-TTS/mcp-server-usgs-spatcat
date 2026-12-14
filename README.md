@@ -262,8 +262,9 @@ Configure remote authentication/gateway safeguards before exposure.
 Restart/reconnect the ordinary SpatCat server in an MCP Apps-capable host such as
 Goose, refresh tool discovery, and call **`usgs_spatcat_test_map_rendering`** with
 `{}`. No special server or fixture layer ID is needed. It returns two explicitly
-synthetic features in the same Leaflet App used by `create_map`, without network
-requests by default. Expected: a polygon with an unfilled hole, a multipart polygon with two
+synthetic features in the same Leaflet App used by `create_map`, without server
+network requests. The App automatically requests USGS Topo tiles on valid rendering.
+Expected: a polygon with an unfilled hole, a multipart polygon with two
 pieces, dashed ROI, layer toggles and working pan/zoom/Fit ROI controls.
 
 Suggested Goose prompt: "Call usgs_spatcat_test_map_rendering once with no arguments.
@@ -274,13 +275,19 @@ The server reports delivery counts, not browser confirmation; `rendering_confirm
 remains false until independently observed. This test proves neither real USGS
 geometry retrieval nor catalog CRS correctness. It makes no authentication changes.
 
-The App's **Basemap** selector defaults to **None**. Choose **USGS Topo** to
-request tiles directly from `https://basemap.nationalmap.gov`; this discloses
+The App's **Basemap** selector defaults to **USGS Topo** on valid rendering.
+**USGS Imagery** and **None** are also available. Both basemaps request tiles
+directly from `https://basemap.nationalmap.gov`; this discloses
 viewport tile coordinates and normal client network metadata to USGS. No API key,
 SpatCat query or proxy is used. Attribution appears below the map. Native tile
 requests stop at zoom 16 (higher viewer zoom enlarges those tiles). A separate
 loading/error status keeps polygon outcomes intact. Goose must reload the updated
 resource and its CSP before testing the basemap.
+Imagery uses USGSImageryOnly with USDA/USGS provider credit, native levels 1–16
+and viewer overzoom to 20. User-supplied metadata lists June 2024 service refresh,
+but capture vintages vary (including older NAIP/Alaska imagery). Refresh is not
+capture date; Alaska SPOT imagery has stated download licensing restrictions.
+No imagery download/export feature or uniform resolution/freshness claim is made.
 
 **Local renderer acceptance:** the separate
 [local Leaflet polygon test](tests/leaflet-demo/README.md) passed user browser

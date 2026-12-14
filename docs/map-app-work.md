@@ -8,6 +8,155 @@ last_updated: "2026-12-14"
 
 # Polygon MCP App work tracking
 
+## Basemap increment user acceptance and commit authorization — 2026-12-14
+
+User confirmed "ok, that fixed it!" after removeLayer-before-off correction and
+authorized committing the Imagery work. This is user-observed acceptance of the
+switching/zoom fix, not independent agent browser validation. Imagery loading was
+previously user-confirmed. Supersedes MAP-43 live-pending status and earlier failed
+experiments; animation-disable experiment remains removed. Default Topo, Imagery,
+None, exact credit, diagnostics and original geometry/trust/CSP safeguards retained.
+AI agent committing only the outstanding basemap increment on feat/catalog-map-app,
+with attribution and verification; no push/merge/deployment/Goose settings changes.
+
+Verification for commit: lifecycle-sensitive Node UI tests,308 pytest tests,Ruff
+lint/format,generated HTML freshness,offline sdist/wheel and whitespace checks PASS.
+Existing pytest-asyncio warning; dedicated security scanners and remote CI not run.
+Human production review required; diagnostics read Leaflet1.9.4 internal state only.
+
+## MAP-43 — Preserve Leaflet basemap removal lifecycle (approved)
+
+User approved removeLayer-before-off fix after live mapZoom6/tileZoom5 mismatch.
+AI agent reordered only basemap teardown and added lifecycle-sensitive fake tests
+that fail if off clears internal cleanup before removal. Switches,timeouts and
+resource teardown exercise same path. Preserve Imagery/default Topo,default map
+animation,updateWhenZooming=true,native caps,CSP,geometry and all earlier work.
+No redraw loops or settings/dependency changes. Client switch-and-wheel acceptance
+required; static cleanup defect evidenced, live complete resolution not claimed.
+
+MAP-43 verification: lifecycle-sensitive Node UI,308 pytest,Ruff lint/format57files,
+HTML freshness,offline wheel/sdist and git diff --check PASS. Regression checks
+switch,timeout and final teardown removal before listener clearing. Existing
+pytest-asyncio warning; dedicated scanners/remote CI not run. Actual Goose switch/
+wheel alignment pending, no live browser pass fabricated. No commit/push/deploy or
+Goose settings edit; human review required. Earlier failed animation experiment
+remains removed; uncommitted Imagery work preserved.
+
+## MAP-42 — Targeted animation rollback and zoom diagnostics (approved)
+
+User supplied exact live switch evidence:Imagery loads at mapZoom5/tileZoom5,
+then wheel zoomend/moveend shows mapZoom6/tileZoom5,animatingfalse with no new
+loading event. This verifies stale tile-grid zoom, not normal native16 overzoom.
+Agent inspected bundled Leaflet1.9.4 Layer._layerAdd: registers once('remove')
+callback that map.off(events,this). Current stopBasemap calls layer.off() BEFORE
+map.removeLayer, removing that internal cleanup listener. Likely orphaned old-layer
+map subscriptions after switching; static causal defect evidenced, live fix pending.
+Proposed targeted reorder map.removeLayer(layer) before layer.off(), preserving
+Leaflet removal lifecycle; lifecycle-sensitive regression needed (old fake did
+not model internal remove listener). No speculative redraw/zoom-limit change.
+Requires approval, tracking-only update verified diff check; no code change yet.
+
+User approved removing only zoomAnimation=false and its assertion, preserving
+Imagery/default Topo/updateWhenZooming=true and earlier work. AI agent added bounded
+last8 event history for provider selection/load/error/timeout/stop and map zoomstart/
+zoomend/moveend: fixed provider identifier, phase, numeric map/tile zoom and animation
+boolean. No coords/URLs/values/raw tile logs; reads Leaflet1.9.4 internal tileZoom/
+animation state solely for diagnosis, no mutation/redraw/event retry. Source-map
+default animation restored. Node tests cover redaction/event cap/provider phases.
+Client asks one switched-basemap wheel step with before/after diagnostics. No network,
+trust/CSP/limits/geometry/Goose settings change; live original issue remains open.
+
+Verification:308 pytest,Node UI,Ruff lint/format57files,asset freshness,offline
+wheel/sdist and diff checks PASS. Existing pytest-asyncio warning; dedicated scanners/
+remote CI not run. Fake tests cannot prove map/tile alignment; user before/after
+diagnostic capture needed. No commit/deploy/settings edit. This rollback restores
+prior behavior only, not complete fix. All earlier uncommitted imagery work preserved.
+
+## MAP-41 — Disable zoom animation for switched-basemap stale scale (approved)
+
+User reports regression after this experiment: switching to Imagery breaks layer
+loading and alignment with feature layer. MAP-41 live acceptance FAILED; earlier
+unit/build passes do not establish correct browser lifecycle behavior. Stop further
+speculative option changes. Proposed recovery requires approval: remove only
+zoomAnimation=false experiment and its assertion, regenerate HTML, then instrument
+fixed numeric map zoom/tile zoom and event phase around provider switches with
+no URLs/coordinates/raw tile payloads. Preserve earlier imagery/default/update option
+work. Actual cause unknown; do not infer provider failure or apply redraw loops.
+AI tracking-only update; no application/settings edit or retry at this point.
+
+User approved targeted zoomAnimation=false map option after initial Topo zoom
+worked but switching Imagery/Topo left both stale. AI scoped template/generated
+HTML, Node assertion and client/tracking edits only. updateWhenZooming=true,
+native16/viewer20,provider teardown,timeouts,CSP,geometry and controls unchanged.
+Expected tradeoff: immediate zoom steps. No forced redraw/retry or host settings.
+Actual switched-basemap wheel fix awaits user acceptance; root cause not asserted.
+
+Verification:308 pytest tests,Node UI,Ruff lint/format(57 files),generated HTML
+freshness,offline sdist/wheel build and git diff --check PASS. Existing pytest-asyncio
+warning; dedicated scanners/remote CI not run. No independent live browser execution
+available; user switch-and-wheel test required. No commit/push/deployment/settings
+edits. Rollback single animation option/test/docs,regenerate HTML,preserve prior work.
+
+## MAP-40 — Restore default Leaflet zoom tile updates (approved)
+
+User live result: Topo initially worked, switching to Imagery restored alternating/
+stale-scale wheel behavior, switching back left Topo affected too. MAP-40 is a
+partial improvement, not a complete live fix. Both-provider switching/zoom acceptance
+remains blocked. This implicates shared map/tile transition lifecycle, not proof
+of specific Leaflet/host cause. No limits or trust changes warranted.
+Proposed next scoped experiment requires approval: disable map zoomAnimation only,
+preserve updateWhenZooming=true/native caps and provider teardown; add regressions
+and switch/zoom acceptance procedure. Do not claim fake-based tests prove fix.
+AI tracking-only update verified git diff --check; no code/settings change.
+
+User reported mouse-wheel tiles remained at previous scale every other zoom,
+did not settle with waiting and affected both basemaps. User approved restoring
+updateWhenZooming=true. AI agent scoped one shared tile option plus regressions,
+generated HTML and docs. Leaflet source uses this flag for tile-level updates
+during zoom; plausible contributor, not root-cause proof. Native16/viewer20,
+timeouts/CSP/defaults/geometry unchanged. Initial patch failed atomically on docs
+anchor, reported/corrected. Live Goose mouse-wheel validation pending; no forced
+redraw,manual event handler,dependency or settings change.
+
+MAP-40 verification:308 pytest,Node UI,Ruff lint/format(57 files),asset freshness,
+offline wheel/sdist and git diff --check PASS. Tests assert true for both tile
+providers; mocked UI checks do not prove actual wheel interaction fixed. Existing
+pytest-asyncio warning; dedicated scanners/remote CI not run. User reconnect and
+live repeated wheel test required. No commit/push/deploy/Goose settings edit; rollback
+single option/tests/docs and regenerate HTML, preserve MAP-39 and earlier work.
+
+## MAP-39 — Imagery and default-on Topo (verified; Goose acceptance pending)
+
+User confirmed Imagery loads, then reported tiles update only on every other zoom.
+This establishes local imagery tile loading, not full interaction acceptance.
+Current options: maxNativeZoom16/viewer20, updateWhenZooming=false,
+updateWhenIdle=true,keepBuffer0. Above16 unchanged native tiles are expected;
+below16 alternating updates are not established normal behavior. Need observed
+zoom range/button-vs-wheel/loading status before changing settings or raising native
+cap. AI tracking-only update, diff check; no speculative UI fix/security change.
+
+User approved fixed USGSImageryOnly basemap and automatic Topo tile requests after
+valid map render. Supplied provider metadata confirms fused256px3857 cache,
+advertised min/max scales levels1–16 despite listed0–23, exact USDA/USGS credit
+June2024.v1.2; varied older capture vintages and Alaska download licensing caveat.
+Agent host DNS shared, no live tiles attempted. AI agent scoped edits UI/generated
+HTML, tool description, tests/docs/ADR0015. None remains, existing CSP origin only,
+no credentials/proxy/caller URL/new dependency or geometry changes. Provider-specific
+status/credit, stale event guards, native16/imagerymin1 and existing timeout/controls.
+Initial Node/Python verification PASS308 tests; actual Goose imagery/default acceptance
+pending. Default client network behavior changed with explicit user consent.
+
+Verification:308 pytest PASS, Ruff lint/format PASS(57 files), HTML freshness,
+offline wheel/sdist and git diff --check PASS. Stale-event test initially failed
+because handlers captured after teardown; reported/corrected and full suite PASS.
+Packaged regular stdio: default Topo/Imagery/exact credit/unchanged one-origin CSP
+and synthetic server network_requests=0 PASS. No live agent tiles due shared DNS;
+metadata operator-supplied, Goose tiles/default behavior acceptance pending. Existing
+pytest-asyncio warning; dedicated scanners/remote CI not run. Tracking patch anchor
+mismatch reported and corrected without partial edit. No dependency/CI/Goose settings
+changes,commit/push/deploy. Human production review required. Rollback only this
+basemap increment and regenerate HTML, preserving earlier work.
+
 ## Approved local commit series — 2026-12-14
 
 User approved staging all outstanding map work as three local commits on

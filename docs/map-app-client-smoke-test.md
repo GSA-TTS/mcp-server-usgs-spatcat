@@ -8,6 +8,44 @@ last_updated: "2026-12-14"
 
 # Direct-client MCP App smoke test
 
+## Current basemap behavior: default Topo and optional Imagery
+
+Tile teardown now removes the layer from Leaflet before clearing its listeners,
+preserving internal remove-event cleanup. Reconnect and test Topo -> Imagery ->
+Topo with repeated wheel steps; mapZoom and tileZoom should agree below16 after
+settling, with renewed loading as needed. No orphaned-layer redraw workaround.
+Live acceptance of this teardown-order correction remains pending.
+
+The zoomAnimation=false experiment regressed switching and has been removed.
+Reconnect and test Topo -> Imagery once, then one wheel step and wait. Share exact
+basemap status plus Basemap diagnostics v1 line before/after that step. Diagnostics
+retain only last8 provider/phase/mapZoom/tileZoom/animating events, no coordinates,
+URLs or raw tiles. tileZoom reads Leaflet1.9.4 internal state for diagnosis only;
+above16 it is expected to remain16 while mapZoom increases. No manual redraw or
+new retry logic. This restores pre-experiment animation, not a claimed original fix.
+
+Both basemaps now use Leaflet's default updateWhenZooming=true so tile levels
+can update during zoom transitions. This can request tiles during wheel zooming;
+native max16, timeout and existing network policy stay unchanged. After reconnect,
+test consecutive wheel zooms with Topo and Imagery, waiting after each step; verify
+tiles rescale and settle at every step. Above16, enlargement of level16 tiles is
+intentional. Report actual observed behavior, not just successful asset loading.
+
+USGS Topo is now selected by default and automatically requests tiles after valid
+map rendering. Earlier default-None procedures below are historical; explicitly
+choose None for network-free client checks. Server synthetic tool remains network-free,
+but its App is no longer network-free by default. No geometry sent to tile provider,
+only viewed-area tile coordinates and normal browser network metadata.
+
+Reconnect server to reload HTML. Run synthetic or working real map; confirm Topo
+appears without selector action. Switch to USGS Imagery, confirm aerial imagery,
+loading/success status and exact USDA/USGS credit. Switch back to Topo and confirm
+original contributor credit, then None (vectors remain, tiles removed). Pan/zoom
+and toggles must work with both; tile errors/timeout preserve features. Native zoom
+caps16; imagery starts at1, viewer to20 overzooms. Attribution/refresh must not be
+interpreted as uniform imagery capture date/resolution or unrestricted download.
+User-supplied metadata; live agent imagery tiles unverified, user Goose check pending.
+
 This test separates client rendering from catalog query failures. The fixtures are
 synthetic, never real catalog results. The regular server now provides
 `usgs_spatcat_test_map_rendering`; it makes no upstream requests and uses the same

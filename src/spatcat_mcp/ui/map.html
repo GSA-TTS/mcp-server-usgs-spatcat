@@ -694,8 +694,10 @@ label { display: block; padding: 4px; }
 <div id="map" role="region" aria-label="Interactive polygon map"></div>
 <label for="basemap">Basemap
 <select id="basemap"><option value="none">None (no tile requests)</option>
-<option value="usgs-topo">USGS Topo</option></select></label>
-<p id="basemap-status" role="status" aria-live="polite">Basemap off. Choosing USGS Topo sends viewport tile requests to USGS.</p>
+<option value="usgs-topo" selected>USGS Topo</option>
+<option value="usgs-imagery">USGS Imagery</option></select></label>
+<p id="basemap-status" role="status" aria-live="polite">USGS Topo selected by default. Valid maps request viewport tiles from USGS; select None to turn off.</p>
+<p id="basemap-diagnostics" aria-live="polite">Basemap diagnostics v1: waiting for map.</p>
 <p id="basemap-credit" hidden>USGS The National Map: National Boundaries Dataset, 3DEP Elevation Program, Geographic Names Information System, National Hydrography Dataset, National Land Cover Database, National Structures Dataset, and National Transportation Dataset; USGS Global Ecosystems; U.S. Census Bureau TIGER/Line data; USFS Road data; Natural Earth Data; U.S. Department of State HIU; NOAA National Centers for Environmental Information. Data refreshed September 4, 2026-v1.2</p>
 <fieldset id="legend"><legend>Layers</legend></fieldset>
 <section id="layer-details" aria-label="Layer details"><h3>Layer details</h3></section>
@@ -709,45 +711,89 @@ const colors = ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#a08000"];
 let data = null, map = null, roiLayer = null, layers = [], ready = false, hostOrigin = null;
 let basemap = null, tileTimer = null, tileErrors = 0;
 const basemapStatus = document.getElementById("basemap-status");
+let activeBasemap = "none", basemapPhase = "off";
+const basemapEvents = [];
+function diagnoseBasemap(event) {
+  const number = value => Number.isFinite(value) ? value : "unknown";
+  // Read-only Leaflet 1.9.4 internal state for diagnosis, never mutate it.
+  const entry = `${event}:provider=${activeBasemap},phase=${basemapPhase},` +
+    `mapZoom=${number(map ? map.getZoom() : undefined)},` +
+    `tileZoom=${number(basemap ? basemap._tileZoom : undefined)},` +
+    `animating=${Boolean(map && map._animatingZoom)}`;
+  basemapEvents.push(entry);
+  if (basemapEvents.length > 8) basemapEvents.shift();
+  document.getElementById("basemap-diagnostics").textContent =
+    "Basemap diagnostics v1: " + basemapEvents.join(" | ");
+}
+const topoCredit = document.getElementById("basemap-credit").textContent;
+const basemapSources = {
+  "usgs-topo": {
+    name: "USGS Topo", minZoom: 0, credit: topoCredit,
+    url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}"
+  },
+  "usgs-imagery": {
+    name: "USGS Imagery", minZoom: 1,
+    credit: "USDA, USGS The National Map: Orthoimagery. Data refreshed June, 2024.v1.2",
+    url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"
+  }
+};
 function stopBasemap() {
   clearTimeout(tileTimer); tileTimer = null;
-  if (basemap) { basemap.off(); map.removeLayer(basemap); basemap = null; }
+  if (basemap) {
+    // Leaflet's internal remove listener must unsubscribe map events first.
+    map.removeLayer(basemap); basemap.off(); basemap = null;
+  }
+  activeBasemap = "none"; basemapPhase = "off";
+  diagnoseBasemap("stop");
 }
 function chooseBasemap() {
   stopBasemap();
   const selected = document.getElementById("basemap").value;
   document.getElementById("basemap-credit").hidden = true;
   if (selected === "none") {
-    basemapStatus.textContent = "Basemap off. Choosing USGS Topo sends viewport tile requests to USGS."; return;
+    basemapStatus.textContent = "Basemap off. Choosing a USGS basemap sends viewport tile requests to USGS."; return;
   }
-  if (selected !== "usgs-topo") { basemapStatus.textContent = "Unsupported basemap selection; no tiles requested."; return; }
+  if (!Object.prototype.hasOwnProperty.call(basemapSources, selected)) { basemapStatus.textContent = "Unsupported basemap selection; no tiles requested."; return; }
+  const source = basemapSources[selected];
   if (!map) { basemapStatus.textContent = "Waiting for valid map data before requesting tiles."; return; }
   tileErrors = 0;
   document.getElementById("basemap-credit").hidden = false;
-  const tiles = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
-    tileSize: 256, minZoom: 0, maxNativeZoom: 16, maxZoom: 20,
-    noWrap: true, keepBuffer: 0, updateWhenIdle: true, updateWhenZooming: false,
-    referrerPolicy: "no-referrer", attribution: "USGS The National Map; contributors credited below"
+  document.getElementById("basemap-credit").textContent = source.credit;
+  const tiles = L.tileLayer(source.url, {
+    tileSize: 256, minZoom: source.minZoom, maxNativeZoom: 16, maxZoom: 20,
+    noWrap: true, keepBuffer: 0, updateWhenIdle: true, updateWhenZooming: true,
+    referrerPolicy: "no-referrer", attribution: source.name + "; contributors credited below"
   });
   basemap = tiles;
+  activeBasemap = selected; basemapPhase = "selected";
+  diagnoseBasemap("select");
   tiles.on("loading", () => {
+    if (basemap !== tiles) return;
+    basemapPhase = "loading"; diagnoseBasemap("loading");
     clearTimeout(tileTimer); tileErrors = 0;
-    basemapStatus.textContent = "Loading USGS Topo tiles…";
+    basemapStatus.textContent = `Loading ${source.name} tiles…`;
     tileTimer = setTimeout(() => {
       if (basemap !== tiles) return;
       stopBasemap();
-      basemapStatus.textContent = "USGS Topo timed out; tiles stopped. Polygons remain available. Select None then USGS Topo to retry.";
+      basemapPhase = "timeout"; diagnoseBasemap("timeout");
+      basemapStatus.textContent = `${source.name} timed out; tiles stopped. Features remain available. Select None then ${source.name} to retry.`;
     }, 15000);
   });
   tiles.on("tileerror", () => {
+    if (basemap !== tiles) return;
     tileErrors++;
-    basemapStatus.textContent = "USGS Topo tile failed. Check host CSP/network or service availability; polygons remain available.";
+    basemapPhase = "tile_error"; diagnoseBasemap("tileerror");
+    basemapStatus.textContent = `${source.name} tile failed. Check host CSP/network or service availability; features remain available.`;
   });
   tiles.on("load", () => {
+    if (basemap !== tiles) return;
     clearTimeout(tileTimer); tileTimer = null;
-    basemapStatus.textContent = tileErrors ? "Some USGS Topo tiles failed; polygons remain available." : "USGS Topo tiles loaded.";
+    basemapPhase = tileErrors ? "loaded_with_errors" : "loaded";
+    diagnoseBasemap("load");
+    basemapStatus.textContent = tileErrors ? `Some ${source.name} tiles failed; features remain available.` : `${source.name} tiles loaded.`;
   });
   tiles.addTo(map);
+  diagnoseBasemap("added");
 }
 document.getElementById("basemap").addEventListener("change", () => {
   chooseBasemap(); requestAppSize();
@@ -814,7 +860,12 @@ function render(value) {
   if (!validPayload(value)) { setStatus("Invalid map payload received from host."); return; }
   data = value;
   const firstRender = !map;
-  if (!map) map = L.map("map", {zoomControl: false, minZoom: 0, maxZoom: 20});
+  if (!map) {
+    map = L.map("map", {zoomControl: false, minZoom: 0, maxZoom: 20});
+    for (const event of ["zoomstart", "zoomend", "moveend"]) {
+      map.on(event, () => diagnoseBasemap(event));
+    }
+  }
   clearLayers();
   // Set center and zoom before adding vector renderers.
   map.fitBounds(roiBounds(), {animate: false});
