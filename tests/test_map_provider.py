@@ -16,9 +16,120 @@ from spatcat_mcp import api, mapping
 from spatcat_mcp import map_provider as provider
 from spatcat_mcp.app import mcp
 from spatcat_mcp.config import Settings
-from spatcat_mcp.map_models import MapROI
+from spatcat_mcp.map_models import MapQueryGeometry, MapROI
 
 ROI = MapROI(west=-79.932, south=32.775, east=-79.930, north=32.777)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"type": "Point", "coordinates": [-71.06, 42.36]},
+        {"type": "Polygon", "coordinates": [[[0, 0], [2, 0], [2, 2], [0, 0]]]},
+        {
+            "type": "MultiPolygon",
+            "coordinates": [
+                [[[0, 0], [2, 0], [2, 2], [0, 0]]],
+                [[[3, 0], [4, 0], [4, 1], [3, 0]]],
+            ],
+        },
+    ],
+)
+async def test_exact_provider_geometry_and_validated_label(monkeypatch, query):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if not request.url.path.endswith("/query"):
+            return httpx.Response(
+                200,
+                json=LAYER
+                | {
+                    "displayField": "DISTRICT",
+                    "fields": [
+                        {"name": "DISTRICT", "type": "esriFieldTypeString"},
+                    ],
+                },
+            )
+        if request.url.params.get("returnCountOnly"):
+            return httpx.Response(200, json={"count": 1})
+        assert request.url.params["outFields"] == "OBJECTID_12,DISTRICT"
+        return httpx.Response(
+            200,
+            json=COLLECTION
+            | {
+                "features": [
+                    {
+                        "type": "Feature",
+                        "geometry": GEOMETRY,
+                        "properties": {
+                            "OBJECTID_12": 9,
+                            "DISTRICT": "Test district",
+                            "phone": "WITHHELD",
+                        },
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(api, "transport", lambda: httpx.MockTransport(handler))
+    data, _ = await provider.query_provider(
+        CATALOG,
+        provider.CATALOG_ID,
+        ROI,
+        None,
+        query_geometry=MapQueryGeometry(**query),
+    )
+    feature = mapping.normalize_result(data, provider.CATALOG_ID)["features"][0]
+    assert feature["id"] == "9"
+    assert feature["properties"]["label"] == "Test district"
+    assert "WITHHELD" not in json.dumps(data)
+    count_params, page_params = calls[1].url.params, calls[2].url.params
+    assert count_params["geometry"] == page_params["geometry"]
+    value = json.loads(page_params["geometry"])
+    if query["type"] == "Point":
+        assert page_params["geometryType"] == "esriGeometryPoint"
+        assert value == {"x": -71.06, "y": 42.36}
+    else:
+        assert page_params["geometryType"] == "esriGeometryPolygon"
+        assert value["rings"][0] == list(
+            reversed(
+                query["coordinates"][0]
+                if query["type"] == "Polygon"
+                else query["coordinates"][0][0]
+            )
+        )
+
+
+def test_provider_label_metadata_contract_and_office_privacy():
+    polygon = provider.PROVIDERS[provider.CATALOG_ID]
+    office = provider.PROVIDERS["754f569e-f9ec-424c-8423-a4b4a97cec2c"]
+    fields = {
+        "displayField": "NAME",
+        "fields": [{"name": "NAME", "type": "esriFieldTypeString"}],
+    }
+    assert provider.polygon_label_field(fields, polygon) == "NAME"
+    assert provider.polygon_label_field(fields, office) is None
+    assert (
+        provider.polygon_label_field(fields | {"displayField": "PHONE"}, polygon)
+        is None
+    )
+    assert (
+        provider.polygon_label_field(fields | {"displayField": "NAME,PHONE"}, polygon)
+        is None
+    )
+    assert provider.polygon_label_field({}, polygon) is None
+
+
+def test_provider_polygon_holes_keep_correct_orientation():
+    outer = [[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]]
+    hole = [[1, 1], [1, 2], [2, 2], [2, 1], [1, 1]]
+    query = MapQueryGeometry(type="Polygon", coordinates=[outer, hole])
+    spatial = provider.spatial_filter(ROI, query)
+    rings = json.loads(spatial["geometry"])["rings"]
+    assert rings == [list(reversed(outer)), list(reversed(hole))]
+    assert query.coordinates == [outer, hole]  # conversion never mutates input
+    assert spatial["spatialRel"] == "esriSpatialRelIntersects"
 
 
 @pytest.fixture(autouse=True)

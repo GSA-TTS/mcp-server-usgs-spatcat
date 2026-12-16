@@ -288,6 +288,47 @@ for(const geometry of [
   message({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{_meta:{'spatcat/map':{...payload,layers:[{...payload.layers[0],features:[{geometry}]}]}}}});
   assert.equal(elements.status.textContent,'Invalid map payload received from host.');
 }
+// Query overlay, feature identity, and safe popup text share the same result.
+const popups=[];
+const originalGeoJSON=L.geoJSON;
+const originalRectangle=L.rectangle;
+L.rectangle=()=>{const layer=originalRectangle();const add=layer.addTo;layer.addTo=()=>{add();return layer;};return layer;};
+L.geoJSON=(data,options)=>{
+  for(const feature of data.features){
+    if(options.onEachFeature)options.onEachFeature(feature,{
+      bindPopup:popup=>popups.push(popup.textContent),on:()=>{}
+    });
+  }
+  const layer=originalGeoJSON(data,options);
+  const add=layer.addTo;
+  layer.addTo=()=>{add();return layer;};
+  return layer;
+};
+const named={...payload,query_geometry:{type:'Point',coordinates:[.5,.5]},layers:[{
+  ...payload.layers[0],features:[{...payload.layers[0].features[0],id:'17',properties:{label:'<img src=x> District'}}]
+}]};
+message({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{_meta:{'spatcat/map':named}}});
+assert.match(popups[0],/<img src=x> District.*ID: 17/);
+assert.match(popups[1],/Query geometry.*not the viewport/);
+assert.equal(elements['layer-details'].children[2].children[0].textContent,'<img src=x> District (ID: 17)');
+assert.match(elements.status.textContent,/Displaying 1 features/); // query isn't a match
+const removedWithQuery=removed;
+message(result);
+assert.equal(removed,removedWithQuery+3); // match layer, viewport and query removed
+for(const query_geometry of [
+  {type:'Point',coordinates:[181,0]},
+  {type:'LineString',coordinates:[[0,0],[1,1]]},
+  {type:'Point',coordinates:[true,0]},
+]) {
+  message({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{_meta:{'spatcat/map':{...payload,query_geometry}}}});
+  assert.equal(elements.status.textContent,'Invalid map payload received from host.');
+}
+for(const properties of [{label:{}},{label:'x'.repeat(161)}]) {
+  message({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{_meta:{'spatcat/map':{
+    ...payload,layers:[{...payload.layers[0],features:[{...payload.layers[0].features[0],properties}]}]
+  }}}});
+  assert.equal(elements.status.textContent,'Invalid map payload received from host.');
+}
 message({jsonrpc:'2.0',method:'ui/resource-teardown',id:99});
 assert.equal(sent.at(-1).message.id,99);
 assert.equal(listeners.message,undefined);

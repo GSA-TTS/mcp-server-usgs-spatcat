@@ -7,7 +7,12 @@ from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from spatcat_mcp.map_models import MapROI, MapSublayers, NLDISelection
+from spatcat_mcp.map_models import (
+    MapQueryGeometry,
+    MapROI,
+    MapSublayers,
+    NLDISelection,
+)
 from spatcat_mcp.map_provider import PROVIDERS
 from spatcat_mcp.mapping import build_map
 from spatcat_mcp.models import LayerId
@@ -32,12 +37,19 @@ def register(mcp: FastMCP):
         geometry_source: Literal["analysis", "provider"] = "analysis",
         geometry_delivery: Literal["metadata", "structured_compat"] = "metadata",
         nldi: NLDISelection | None = None,
+        query_geometry: MapQueryGeometry | None = None,
     ) -> ToolResult:
         """Display polygons and registered office points in an MCP App.
 
         Discover catalog IDs first. For Esri umbrella layers select polygon
         sublayers; otherwise discovered defaults are used. At most five layers.
-        No raster, exact clipping, or CRS inference for catalog layers.
+        Optional query_geometry is an exact WGS84 Point/Polygon/MultiPolygon
+        spatial-intersection filter for catalog layers; roi remains the viewport.
+        Without query_geometry, catalog selection uses the roi rectangle as before.
+        Point intersection includes boundary touches; polygon intersection means
+        any overlap, not full containment. Resolve places externally; do not guess
+        coordinates. Named matches describe displayed features, not a verified
+        inventory of all jurisdictions. No raster, clipping or CRS inference.
         Optional nldi adds a simplified upstream basin, UT river flowlines,
         and starting/upstream streamgages from a USGS site ID (USGS-05428500).
         NLDI distance is in kilometers, defaults to 50, maximum 100; it does not
@@ -50,7 +62,8 @@ def register(mcp: FastMCP):
         a text summary; polygon data defaults to app-facing metadata only.
         Explicit structured_compat duplicates bounded real geometry into structured
         content for host compatibility: coordinates may enter model context/history
-        and host logs. Use only with informed operator approval. No raw attributes.
+        and host logs. Use only with informed operator approval. Only bounded
+        feature IDs/labels are retained, not raw attributes or office contacts.
 
         geometry_source defaults to analysis. Explicit provider mode supports
         only registered USACE Civil Works (e4e0f051-bc9a-4755-806a-0c07946668e9),
@@ -81,22 +94,40 @@ def register(mcp: FastMCP):
             title,
             geometry_source,
             **({"nldi": nldi} if nldi is not None else {}),
+            **({"query_geometry": query_geometry} if query_geometry else {}),
         )
         summary = {
             "title": title,
             "roi": data["roi"],
             "layers": [
                 {k: v for k, v in layer.items() if k != "features"}
-                | {"displayed_features": len(layer["features"])}
+                | {
+                    "displayed_features": len(layer["features"]),
+                    "matches": [
+                        {"id": f.get("id"), **f["properties"]}
+                        for f in layer["features"]
+                    ],
+                }
                 for layer in data["layers"]
             ],
             "geometry_semantics": data["geometry_semantics"],
             "projection": data["projection"],
+            "selection": {
+                "catalog_filter": "query_geometry" if query_geometry else "roi",
+                "query_geometry_type": query_geometry.type if query_geometry else None,
+                "spatial_relation": "intersects",
+                "nldi": "network-selected; unaffected by catalog filter",
+            },
         }
         lines = [
             title,
             f"ROI (W,S,E,N): {roi.west}, {roi.south}, {roi.east}, {roi.north}",
         ]
+        lines.append(
+            "Catalog selection: "
+            + (f"supplied {query_geometry.type}" if query_geometry else "ROI rectangle")
+            + "; intersects, not full containment. ROI is the viewport."
+        )
         if geometry_delivery == "structured_compat":
             summary["geometry_delivery"] = "structured_compat"
             summary["map_compat"] = {
@@ -117,6 +148,11 @@ def register(mcp: FastMCP):
                 f"{layer['features_omitted'] if returned is not None else 'unknown'}."
             )
             lines.extend(layer["warnings"])
+            for match in layer["matches"]:
+                lines.append(
+                    f"  {match.get('label', 'Unnamed feature')} "
+                    f"(ID: {match.get('id') or 'unavailable'})"
+                )
         return ToolResult(
             content="\n".join(lines),
             structured_content=summary,

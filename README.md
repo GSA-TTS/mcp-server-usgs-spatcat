@@ -42,7 +42,7 @@ available through MCP discovery.
 | `usgs_spatcat_query_attributes` | Apply restricted attribute filters to Esri layers | `layer_ids`, `where`, `out_fields` (default `*`), `max_results` (default 100 per layer) |
 | `usgs_spatcat_list_analysis_modules` | Discover available analysis modules | Use returned IDs rather than assuming a fixed module list |
 | `usgs_spatcat_analyze_point` | Run all or selected modules at a point | WGS84 `longitude`, `latitude`; optional `module_ids` |
-| `usgs_spatcat_create_map` | Display catalog features and NLDI watershed/network overlays in the same MCP App | WGS84 rectangular `roi`, optional `layer_ids` and `nldi`; up to five total layers/overlays |
+| `usgs_spatcat_create_map` | Query and display catalog features and NLDI overlays in the same MCP App | WGS84 viewport `roi`, optional exact `query_geometry`, `layer_ids` and `nldi`; up to five total layers/overlays |
 | `usgs_spatcat_test_map_rendering` | Test the Leaflet MCP App with fixed synthetic polygons, without API calls | No arguments |
 
 The server does **not** convert files, upload to S3, register layers, edit catalog
@@ -114,6 +114,30 @@ is the response retrieval time, **not dataset freshness**. Upstream results are
 preserved except for explicit discovery shaping and intersection geometry
 handling. Inspect per-layer errors in `data`; warnings are not currently a
 complete mirror of every upstream failure. Responses above 5 MB fail explicitly.
+
+## Exact query-to-map handoff
+
+`create_map` runs one catalog spatial query per selected layer and returns both
+compact named `matches` and those same displayed features in app metadata. Supply
+`query_geometry` (WGS84 Point, Polygon, or MultiPolygon) to select matches separately
+from the rectangular `roi` viewport. Omit it to retain ROI-intersection behavior.
+The query is **intersects**: point boundary touches count; polygon matches mean
+any overlap, not full coverage. No local clipping or topology repair is performed.
+The App draws the query geometry separately, lists available labels/IDs and uses
+them in safe-text popups. Large geometry stays out of model-facing summaries unless
+`geometry_delivery="structured_compat"` is explicitly selected.
+
+For “show all USACE regions covering Boston,” resolve a representative point or
+an authoritative municipal polygon externally, discover and inspect the desired
+Civil Works/Regulatory/Military district layers, then pass those IDs and the
+resolved geometry to `create_map`. This server does not geocode place names.
+Districts are not divisions, and office points are not jurisdiction boundaries.
+Provider polygon labels use the source's declared, validated string display field;
+office contacts remain withheld. Analysis labels use explicit metadata fields or
+bounded `label`/`name` properties. Missing identities are not fabricated.
+`matches` lists displayed features only; inspect per-layer returned/omitted counts,
+query status and completeness before claiming “all.” NLDI remains network-selected
+and is unaffected by `query_geometry`.
 
 ## Documentation skills
 

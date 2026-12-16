@@ -15,7 +15,7 @@ from spatcat_mcp import api, mapping
 from spatcat_mcp.app import mcp
 from spatcat_mcp.map_diagnostics import inspect_geometry
 from spatcat_mcp.map_geometry import polygon_geometry
-from spatcat_mcp.map_models import MapROI
+from spatcat_mcp.map_models import MapQueryGeometry, MapROI
 
 ROI = {"west": -107.0, "east": -106.0, "south": 35.0, "north": 36.0}
 RING = [[-107, 35], [-106, 35], [-106, 36], [-107, 36], [-107, 35]]
@@ -42,6 +42,155 @@ def test_invalid_roi(change):
 
 def test_roi_polygon():
     assert MapROI(**ROI).polygon() == POLYGON
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"type": "Point", "coordinates": [-71.06, 42.36]},
+        POLYGON,
+        {"type": "MultiPolygon", "coordinates": [POLYGON["coordinates"]]},
+    ],
+)
+async def test_exact_selection_single_query_and_named_matches(monkeypatch, query):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "id": "good",
+                    "name": "Boundary",
+                    "serviceType": "GEOJSON",
+                    "displayField": "DISTRICT",
+                    "objectIdField": "OID",
+                },
+            )
+        geometry = json.loads(request.content)["geometry"]
+        # The neighboring feature would match only the viewport query.
+        features = [
+            {
+                "geometry": POLYGON,
+                "attributes": {
+                    "DISTRICT": "Test district",
+                    "OID": 17,
+                    "phone": "WITHHELD",
+                },
+            }
+        ]
+        if geometry != query:
+            features.append({"geometry": POLYGON, "properties": {"name": "Neighbor"}})
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "layerId": "good",
+                        "features": features,
+                        "sublayerId": 4,
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(api, "transport", lambda: httpx.MockTransport(handler))
+    monkeypatch.setattr(api.settings, "spatcat_catalog_url", "https://catalog.example")
+    monkeypatch.setattr(
+        api.settings, "spatcat_analysis_url", "https://analysis.example"
+    )
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "usgs_spatcat_create_map",
+            {
+                "roi": ROI,
+                "layer_ids": ["good"],
+                "query_geometry": query,
+            },
+        )
+    summary = result.structured_content
+    assert summary["layers"][0]["matches"] == [
+        {
+            "id": "17",
+            "label": "Test district",
+            "layer_id": "good",
+            "sublayer_id": 4,
+        }
+    ]
+    assert "coordinates" not in json.dumps(summary)
+    assert "WITHHELD" not in json.dumps(result.meta)
+    assert "Neighbor" not in json.dumps(result.meta)
+    assert result.meta["spatcat/map"]["query_geometry"] == query
+    assert result.meta["spatcat/map"]["roi"] == ROI
+    assert len([r for r in calls if r.method == "POST"]) == 1
+    assert "Test district" in result.content[0].text
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"type": "Point", "coordinates": [True, 42]},
+        {"type": "Point", "coordinates": [-71, float("nan")]},
+        {"type": "LineString", "coordinates": [[0, 0], [1, 1]]},
+        {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1]]]},
+    ],
+)
+async def test_invalid_query_before_network(monkeypatch, query):
+    calls = install_api(monkeypatch)
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "usgs_spatcat_create_map",
+            {
+                "roi": ROI,
+                "layer_ids": ["good"],
+                "query_geometry": query,
+            },
+            raise_on_error=False,
+        )
+    assert result.is_error and not calls
+
+
+def test_identity_is_bounded_and_missing_labels_not_invented():
+    features = [
+        {
+            "geometry": POLYGON,
+            "id": True,
+            "properties": {
+                "name": {"secret": "WITHHELD"},
+                "label": "bad\nlabel",
+            },
+        },
+        {
+            "geometry": POLYGON,
+            "id": "x" * 129,
+            "properties": {
+                "name": "x" * 200,
+                "phone": "WITHHELD",
+            },
+        },
+    ]
+    result = mapping.normalize_result(
+        {"results": [{"layerId": "a", "features": features}]}, "a"
+    )
+    assert result["features"][0]["properties"] == {"layer_id": "a"}
+    assert "id" not in result["features"][0]
+    assert len(result["features"][1]["properties"]["label"]) == 160
+    assert "WITHHELD" not in json.dumps(result)
+
+
+async def test_query_overlay_counts_against_map_budget(monkeypatch):
+    install_api(monkeypatch)
+    monkeypatch.setattr(mapping, "MAX_POSITIONS", 5)
+    data = await mapping.build_map(
+        MapROI(**ROI),
+        ["good"],
+        {},
+        "Map",
+        query_geometry=MapQueryGeometry(type="Point", coordinates=[-71, 42]),
+    )
+    assert data["layers"][0]["features_displayed"] == 0
+    assert data["layers"][0]["omissions"]["coordinate_budget"] == 1
 
 
 def test_standard_geojson_and_esri_holes_islands():

@@ -4,9 +4,15 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from spatcat_mcp.models import LayerId
+from spatcat_mcp.models import Geometry, LayerId
 
 Coordinate = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+
+
+class MapQueryGeometry(Geometry):
+    """Exact catalog selection geometry, also rendered as a query overlay."""
+
+    max_rings = 500
 
 
 class NLDISelection(BaseModel):

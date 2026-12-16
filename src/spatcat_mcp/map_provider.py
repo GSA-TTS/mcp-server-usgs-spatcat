@@ -1,6 +1,7 @@
 """Explicitly registered, credential-free ArcGIS polygon sources."""
 
 import json
+import re
 import socket
 import ssl
 from datetime import datetime, timezone
@@ -252,8 +253,8 @@ def validate_layer(data, layer_id=CATALOG_ID):
         )
 
 
-def validate_collection(data, count):
-    """Establish CRS before extracting geometry; retain no provider properties."""
+def validate_collection(data, count, *, entry=None, label_field=None):
+    """Establish CRS and retain only validated source ID and polygon label."""
     if data.get("type") != "FeatureCollection" or data.get("crs") != CRS:
         raise ToolError("unsupported_crs: Provider must explicitly declare EPSG:4326.")
     if any(
@@ -268,14 +269,48 @@ def validate_collection(data, count):
         raise ToolError("provider_incomplete: Count and geometry page disagree.")
     if any(not isinstance(f, dict) or f.get("type") != "Feature" for f in features):
         raise ToolError("invalid_response: Invalid provider feature.")
-    return [{"geometry": f.get("geometry")} for f in features]
+    from spatcat_mcp.mapping import identity_value
+
+    output = []
+    for feature in features:
+        item = {"geometry": feature.get("geometry")}
+        properties = feature.get("properties")
+        properties = properties if isinstance(properties, dict) else {}
+        identifier = identity_value(
+            properties.get(entry.object_id_field) if entry else None, identifier=True
+        )
+        if identifier is not None:
+            item["id"] = identifier
+        label = identity_value(properties.get(label_field))
+        if label is not None:
+            item["properties"] = {"label": label}
+        output.append(item)
+    return output
 
 
-async def query_provider(metadata, layer_id, roi, explicit):
-    validate_catalog(metadata, layer_id, explicit)
-    entry = provider_entry(layer_id)
-    layer, _ = await provider_request("", {"f": "json"}, layer_id)
-    validate_layer(layer, layer_id)
+def polygon_label_field(metadata, entry):
+    """Use only a declared string display field; offices remain identity-only."""
+    name = metadata.get("displayField")
+    fields = metadata.get("fields")
+    if (
+        entry.geometry_type != "esriGeometryPolygon"
+        or not isinstance(name, str)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name)
+        or not isinstance(fields, list)
+    ):
+        return None
+    if any(
+        isinstance(f, dict)
+        and f.get("name") == name
+        and f.get("type") == "esriFieldTypeString"
+        for f in fields
+    ):
+        return name
+    return None
+
+
+def spatial_filter(roi, query_geometry):
+    """Translate validated WGS84 selection, preserving polygon holes and islands."""
     spatial = {
         "where": "1=1",
         "geometry": f"{roi.west},{roi.south},{roi.east},{roi.north}",
@@ -283,6 +318,37 @@ async def query_provider(metadata, layer_id, roi, explicit):
         "inSR": "4326",
         "spatialRel": "esriSpatialRelIntersects",
     }
+    if query_geometry is not None:
+        geometry = query_geometry.model_dump()
+        coordinates = geometry["coordinates"]
+        if geometry["type"] == "Point":
+            value = {"x": coordinates[0], "y": coordinates[1]}
+            kind = "esriGeometryPoint"
+        else:
+            # ArcGIS requires clockwise exterior rings and counterclockwise holes.
+            polygons = [coordinates] if geometry["type"] == "Polygon" else coordinates
+            rings = []
+            for polygon in polygons:
+                for index, ring in enumerate(polygon):
+                    area = sum(
+                        a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:])
+                    )
+                    rings.append(
+                        list(reversed(ring)) if (area > 0) == (index == 0) else ring
+                    )
+            value = {"rings": rings}
+            kind = "esriGeometryPolygon"
+        spatial.update(geometry=json.dumps(value, allow_nan=False), geometryType=kind)
+    return spatial
+
+
+async def query_provider(metadata, layer_id, roi, explicit, query_geometry=None):
+    validate_catalog(metadata, layer_id, explicit)
+    entry = provider_entry(layer_id)
+    layer, _ = await provider_request("", {"f": "json"}, layer_id)
+    validate_layer(layer, layer_id)
+    label_field = polygon_label_field(layer, entry)
+    spatial = spatial_filter(roi, query_geometry)
     result, _ = await provider_request(
         "/query", spatial | {"returnCountOnly": "true", "f": "json"}, layer_id
     )
@@ -299,7 +365,9 @@ async def query_provider(metadata, layer_id, roi, explicit):
         | {
             "returnGeometry": "true",
             "outSR": "4326",
-            "outFields": entry.object_id_field,
+            "outFields": ",".join(
+                [entry.object_id_field] + ([label_field] if label_field else [])
+            ),
             "returnZ": "false",
             "returnM": "false",
             "resultOffset": "0",
@@ -309,7 +377,7 @@ async def query_provider(metadata, layer_id, roi, explicit):
         },
         layer_id,
     )
-    features = validate_collection(data, count)
+    features = validate_collection(data, count, entry=entry, label_field=label_field)
     return {
         "results": [{"layerId": layer_id, "featureCount": count, "features": features}]
     }, {
@@ -318,6 +386,7 @@ async def query_provider(metadata, layer_id, roi, explicit):
         "output_crs": "EPSG:4326",
         "provider_response_bytes": size,
         "count_page_agreement": True,
+        "label_field": label_field,
         "attribution": ATTRIBUTION,
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
     }

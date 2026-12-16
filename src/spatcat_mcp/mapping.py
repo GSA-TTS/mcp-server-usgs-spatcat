@@ -1,6 +1,7 @@
 """Bounded per-layer discovery/intersection, with explicit incomplete outcomes."""
 
 import json
+import re
 
 import anyio
 from fastmcp.exceptions import ToolError
@@ -25,11 +26,62 @@ LAYER_DEADLINE = 60
 MAP_DEADLINE = 90
 
 
+def identity_value(value, *, identifier=False):
+    """Bound untrusted identity values; never retain objects or control characters."""
+    if identifier and type(value) is int:
+        value = str(value)
+    if not isinstance(value, str) or not value.strip():
+        return None
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        return None
+    if identifier:
+        return value if len(value) <= 128 else None
+    return value.strip()[:160]
+
+
+def identity_fields(metadata):
+    """Explicit metadata field names, not guessed district/contact attributes."""
+    nested = metadata.get("layerMetadata")
+    nested = nested if isinstance(nested, dict) else {}
+    fields = {}
+    for key in ("displayField", "objectIdField"):
+        value = metadata.get(key) or nested.get(key)
+        if isinstance(value, str) and re.fullmatch(
+            r"[A-Za-z_][A-Za-z0-9_]{0,127}", value
+        ):
+            fields[key] = value
+    return fields
+
+
+def feature_identity(feature, layer_id, fields, group):
+    """Retain only source identity and a label, never unrestricted attributes."""
+    properties = feature.get("properties") or feature.get("attributes")
+    properties = properties if isinstance(properties, dict) else {}
+    identifier = identity_value(feature.get("id"), identifier=True)
+    if identifier is None:
+        identifier = identity_value(
+            properties.get(fields.get("objectIdField")), identifier=True
+        )
+    label = identity_value(properties.get(fields.get("displayField")))
+    if label is None:
+        label = identity_value(properties.get("label")) or identity_value(
+            properties.get("name")
+        )
+    output = {"properties": {"layer_id": layer_id}}
+    if identifier is not None:
+        output["id"] = identifier
+    if label is not None:
+        output["properties"]["label"] = label
+    if type(group.get("sublayerId")) is int and group["sublayerId"] >= 0:
+        output["properties"]["sublayer_id"] = group["sublayerId"]
+    return output
+
+
 async def select_sublayers(layer_id, metadata, explicit):
     return await select_polygon_sublayers(layer_id, metadata, explicit)
 
 
-def normalize_result(data, layer_id, *, allow_lines=False):
+def normalize_result(data, layer_id, *, allow_lines=False, fields=None):
     if not isinstance(data, dict) or not isinstance(data.get("results"), list):
         raise ToolError("invalid_response: Missing per-layer intersection results.")
     groups = [
@@ -93,7 +145,7 @@ def normalize_result(data, layer_id, *, allow_lines=False):
                 {
                     "type": "Feature",
                     "geometry": geometry,
-                    "properties": {"layer_id": layer_id},
+                    **feature_identity(feature, layer_id, fields or {}, group),
                 }
             )
     capped = any(
@@ -114,7 +166,9 @@ def normalize_result(data, layer_id, *, allow_lines=False):
     return output
 
 
-async def retrieve_layer(layer_id, roi, explicit, source="analysis"):
+async def retrieve_layer(
+    layer_id, roi, explicit, source="analysis", query_geometry=None
+):
     output = layer_record(layer_id)
     try:
         with anyio.fail_after(LAYER_DEADLINE):
@@ -125,7 +179,11 @@ async def retrieve_layer(layer_id, roi, explicit, source="analysis"):
             output["name"] = name[:160] if isinstance(name, str) else layer_id
             if source == "provider":
                 data, provenance = await query_provider(
-                    meta.data, layer_id, roi, explicit
+                    meta.data,
+                    layer_id,
+                    roi,
+                    explicit,
+                    **({"query_geometry": query_geometry} if query_geometry else {}),
                 )
                 name = output["name"]
                 output.update(normalize_result(data, layer_id))
@@ -153,12 +211,21 @@ async def retrieve_layer(layer_id, roi, explicit, source="analysis"):
                 output["warnings"].append(suitability["reason"])
                 return output
             selected = await select_sublayers(layer_id, meta.data, explicit)
-            body = {"layerIds": [layer_id], "geometry": roi.polygon()}
+            body = {
+                "layerIds": [layer_id],
+                "geometry": query_geometry.model_dump()
+                if query_geometry
+                else roi.polygon(),
+            }
             if selected is not None:
                 body["sublayers"] = selected
             result = await request("analysis", "POST", "spatial/intersect", body=body)
             name = output["name"]
-            output.update(normalize_result(result.data, layer_id))
+            output.update(
+                normalize_result(
+                    result.data, layer_id, fields=identity_fields(meta.data)
+                )
+            )
             output.update(
                 name=name,
                 retrieved_at=result.retrieved_at,
@@ -201,7 +268,13 @@ async def retrieve_layer(layer_id, roi, explicit, source="analysis"):
 
 
 async def build_map(
-    roi: MapROI, layer_ids, selections, title, source="analysis", nldi=None
+    roi: MapROI,
+    layer_ids,
+    selections,
+    title,
+    source="analysis",
+    nldi=None,
+    query_geometry=None,
 ):
     """Two concurrent layers, 90-second overall deadline, bounded output."""
     jobs = [(layer_id, None) for layer_id in layer_ids]
@@ -219,7 +292,9 @@ async def build_map(
                 return
             args = (layer_id, roi, selections.get(layer_id))
             outputs[index] = await retrieve_layer(
-                *args, **({"source": source} if source != "analysis" else {})
+                *args,
+                **({"source": source} if source != "analysis" else {}),
+                **({"query_geometry": query_geometry} if query_geometry else {}),
             )
 
     with anyio.move_on_after(MAP_DEADLINE):
@@ -227,6 +302,10 @@ async def build_map(
             for index, (layer_id, overlay) in enumerate(jobs):
                 group.start_soon(run, index, layer_id, overlay)
     layers, used, positions_used = [], 0, 0
+    if query_geometry is not None:
+        query = query_geometry.model_dump()
+        used = len(json.dumps(query).encode()) + 32
+        positions_used = position_count(query["coordinates"])
     for (layer_id, _), output in zip(jobs, outputs, strict=True):
         if output is None:
             output = layer_record(layer_id)
@@ -268,6 +347,7 @@ async def build_map(
         "title": title,
         "roi": roi.model_dump(),
         "layers": layers,
+        **({"query_geometry": query_geometry.model_dump()} if query_geometry else {}),
         "geometry_semantics": (
             "Catalog: full intersecting features. NLDI: network-selected features "
             "and simplified upstream basins. Not locally clipped."

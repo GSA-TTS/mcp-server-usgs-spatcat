@@ -8,6 +8,44 @@ last_updated: "2026-12-14"
 
 # Polygon MCP App work tracking
 
+## MAP-45 — Exact catalog query-to-map handoff (approved; verification in progress)
+
+2026-12-14: AI agent implementing operator-approved scoped plan. Optional validated
+query_geometry selects catalog features independently of viewport; both analysis
+and fixed provider paths wired. Source-derived bounded labels/IDs enter compact
+matches and safe-text UI lists/popups. Query overlay shares budgets. No dependency,
+geocoder, storage, auth/CSP/trust, CI, commit, push or deployment changes. ADR0018
+requires human review. Initial pytest:348 passed,1 stale-HTML failure; regeneration
+and re-verification required. Node existing UI PASS. Existing asyncio configuration
+warning surfaced. Live API/Goose acceptance BLOCKED pending separate approval;
+no live district names/completeness claimed.
+
+Verification transcript (2026-12-14, AI agent, scoped-edit mode):
+
+| Command / check | Observed outcome |
+| --- | --- |
+| `.venv-linux/bin/python -m pytest -q` | 363 tests PASS on final run; existing pytest-asyncio scope deprecation warning |
+| `node tests/map_app_ui.cjs` | PASS, including query overlay lifecycle, named list/popups, invalid payload rejection |
+| `.venv-linux/bin/ruff check src tests` | All checks passed |
+| `.venv-linux/bin/ruff format --check src tests` | 56 files already formatted |
+| `node src/spatcat_mcp/ui/build.cjs --check` | Bundled HTML/license current |
+| `git diff --check` | PASS, no whitespace errors |
+| Python build module / direct hatchling attempts | BLOCKED: modules absent from active environment; no install attempted |
+| `uv build --offline --out-dir /tmp/opencode/spatcat-map-handoff-build` | PASS: sdist and wheel built using cached isolated backend |
+| Security regression tests | PASS: fixed destinations, credential isolation, CRS/budgets, bounded identity, safe text and origin validation |
+| Dedicated secrets/SAST/SCA scanners, remote CI, live source/client checks | NOT RUN; no independent security certification or live pass claimed |
+
+MAP-45 implementation and offline verification complete; live acceptance remains
+tracked below. No commit/push/deploy. Review focus: provider display-field semantics,
+intersection versus containment, identity exposure, map/summary agreement. Rollback
+only this increment and regenerate HTML; preserve previous map/NLDI/basemap work.
+
+MAP-45-LIVE (blocked on network/operator approval): execute exact Boston query
+against selected current USACE sources and verify names, point/polygon filter,
+counts, query marker, popup/list agreement in Goose. Unblock when operator authorizes
+read-only source requests and supplies client acceptance. Automated mocks are not
+live evidence. No geocoder or reusable references planned in this increment.
+
 ## MAP-44 — Fixed USGS Shaded Relief basemap (approved; verification in progress)
 
 User confirmed "shaded relief works great!" and explicitly requested commit.

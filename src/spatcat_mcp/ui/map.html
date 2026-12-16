@@ -767,7 +767,7 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 <fieldset id="legend"><legend>Layers</legend></fieldset>
 <p id="basemap-credit" hidden>USGS The National Map: National Boundaries Dataset, 3DEP Elevation Program, Geographic Names Information System, National Hydrography Dataset, National Land Cover Database, National Structures Dataset, and National Transportation Dataset; USGS Global Ecosystems; U.S. Census Bureau TIGER/Line data; USFS Road data; Natural Earth Data; U.S. Department of State HIU; NOAA National Centers for Environmental Information. Data refreshed September 4, 2026-v1.2</p>
 <section id="layer-details" aria-label="Layer details"><h3>Layer details</h3></section>
-<p id="detail" aria-live="polite">Select a polygon for its layer identity.</p>
+<p id="detail" aria-live="polite">Select a feature for its source identity and available label.</p>
 <p class="map-note">Leaflet geographic viewer, not a distance or area measurement. Basemap is optional.
 Catalog features are intersection-selected; NLDI features are network-selected with
 simplified upstream basins. Not locally clipped. Coverage completeness is unknown.</p>
@@ -780,7 +780,7 @@ simplified upstream basins. Not locally clipped. Coverage completeness is unknow
 "use strict";
 const status = document.getElementById("status");
 const colors = ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#a08000"];
-let data = null, map = null, roiLayer = null, layers = [], ready = false, hostOrigin = null;
+let data = null, map = null, roiLayer = null, queryLayer = null, layers = [], ready = false, hostOrigin = null;
 let basemap = null, tileTimer = null, tileErrors = 0;
 const basemapStatus = document.getElementById("basemap-status");
 let activeBasemap = "none", basemapPhase = "off";
@@ -895,6 +895,8 @@ function clearLayers() {
   layers = [];
   if (roiLayer) map.removeLayer(roiLayer);
   roiLayer = null;
+  if (queryLayer) map.removeLayer(queryLayer);
+  queryLayer = null;
 }
 function validPayload(value) {
   if (!value || value.version !== 1 || typeof value.title !== "string" ||
@@ -924,11 +926,20 @@ function validPayload(value) {
     rings += polygon.length;
     return rings <= 500 && polygonValid(polygon);
   };
-  return value.layers.every(layer => typeof layer.name === "string" &&
+  const checkedLayers = [...value.layers];
+  if (value.query_geometry != null) {
+    if (!["Point", "Polygon", "MultiPolygon"].includes(value.query_geometry.type)) return false;
+    checkedLayers.push({name: "Query", layer_id: "query", status: "loaded", warnings: [], features: [{geometry: value.query_geometry}]});
+  }
+  return checkedLayers.every(layer => typeof layer.name === "string" &&
     typeof layer.layer_id === "string" && typeof layer.status === "string" &&
     Array.isArray(layer.warnings) && layer.warnings.every(w => typeof w === "string") &&
     Array.isArray(layer.features) && layer.features.length <= 200 && layer.features.every(f => {
       const g = f && f.geometry;
+      const p = f && f.properties;
+      if (p != null && (typeof p !== "object" || Array.isArray(p) ||
+          (p.label != null && (typeof p.label !== "string" || p.label.length > 160)))) return false;
+      if (f && f.id != null && (typeof f.id !== "string" || f.id.length > 128)) return false;
       rings = 0;
       return g && (g.type === "LineString" ? lineValid(g.coordinates) :
         g.type === "MultiLineString" ? Array.isArray(g.coordinates) && g.coordinates.length > 0 && g.coordinates.every(lineValid) :
@@ -967,7 +978,7 @@ function render(value) {
       style: () => ({color: colors[index], weight: 2, fillOpacity: .3, fillRule: "evenodd"}),
       onEachFeature: (feature, polygon) => {
         const popup = document.createElement("span");
-        popup.textContent = `${layer.name} (${layer.layer_id}). Attributes withheld.`;
+        popup.textContent = `${feature.properties?.label || "Unnamed feature"} — ${layer.name} (${layer.layer_id}); ID: ${feature.id ?? "unavailable"}. Other attributes withheld.`;
         polygon.bindPopup(popup);
         polygon.on("click", () => { document.getElementById("detail").textContent = popup.textContent; });
       }
@@ -991,9 +1002,27 @@ function render(value) {
     const outcome = document.createElement("p");
     outcome.textContent = `${layer.name}: ${layer.status}; returned ${layer.features_returned ?? "unknown"}, displayed ${layer.features.length}, omitted ${layer.features_omitted ?? "unknown"}. ${layer.warnings.join(" ")}`;
     details.append(outcome);
+    const matches = document.createElement("ul");
+    layer.features.forEach(feature => {
+      const item = document.createElement("li");
+      item.textContent = `${feature.properties?.label || "Unnamed feature"} (ID: ${feature.id ?? "unavailable"})`;
+      matches.append(item);
+    });
+    details.append(matches);
   });
   setStatus(`Displaying ${data.layers.reduce((n,l) => n+l.features.length,0)} features. Review each layer outcome below.`);
   roiLayer = L.rectangle(roiBounds(), {color: "#333", weight: 2, dashArray: "6 4", fill: false, interactive: false}).addTo(map);
+  if (data.query_geometry) {
+    queryLayer = L.geoJSON({type: "FeatureCollection", features: [{type: "Feature", geometry: data.query_geometry, properties: {}}]}, {
+      pointToLayer: (feature, latlng) => L.circleMarker(latlng, {radius: 6, color: "#111", fillColor: "#fff", fillOpacity: .8, weight: 3}),
+      style: () => ({color: "#111", weight: 3, dashArray: "3 3", fillOpacity: .05, fillRule: "evenodd"}),
+      onEachFeature: (feature, vector) => {
+        const popup = document.createElement("span");
+        popup.textContent = "Query geometry — catalog intersection filter, not the viewport. Polygon matches mean any overlap.";
+        vector.bindPopup(popup);
+      }
+    }).addTo(map);
+  }
   map.invalidateSize();
   if (firstRender) chooseBasemap();
   requestAppSize();
