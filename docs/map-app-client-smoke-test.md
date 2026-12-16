@@ -3,7 +3,7 @@ title: Direct-client MCP App smoke test
 description: Network-free regular-server Leaflet test separating App delivery from upstream geometry
 status: draft
 tier: 2
-last_updated: "2026-12-14"
+last_updated: "2026-12-16"
 ---
 
 # Direct-client MCP App smoke test
@@ -548,3 +548,41 @@ verified TLS, public-IP-pinned transport, no credentials/redirects/retries and
 bounded responses. No new dependencies or client CSP origins. MAP-20 remains
 unaccepted until user-visible real host validation. AI-authored code requires
 human review before production.
+## AirNow and BIA point providers
+
+Operator confirmed on 2026-12-16 that the AirNow/BIA update worked in the live
+MCP client. This is user-observed acceptance, not an agent browser observation
+or independent certification of every control, credit, or geographic result.
+
+Operator confirmation on 2026-12-16: both existing USACE District and Division
+Office overlays worked in live client testing. This records user-observed
+rendering, not independently observed full controls/credit or mixed-map acceptance.
+
+Reconnect the regular server after updating. Call `usgs_spatcat_create_map`:
+
+```json
+{
+  "roi": {"west": -106.8, "south": 34.9, "east": -106.4, "north": 35.3},
+  "layer_ids": [
+    "594688a2-5ab4-4141-94b6-57d1656db22d",
+    "8662d2f3-8c8e-4a92-9fac-c96d1c220641"
+  ],
+  "geometry_source": "provider",
+  "title": "AirNow monitors and BIA offices — Albuquerque"
+}
+```
+
+Use the existing approved TLS choice. Metadata-only delivery remains default;
+add `"geometry_delivery": "structured_compat"` only with informed consent when
+the host does not forward map metadata (real coordinates enter model/history/logs).
+Discovery observed 14 AirNow and 2 BIA points on 2026-12-16; current counts may
+change. Confirm both layers loaded, returned/displayed counts agree, omitted 0,
+and point markers appear. Toggle each independently, pan/zoom, Fit ROI, inspect
+object-ID-only popups, and verify EPA/AirNow and BIA credits in Layer details.
+No AQI, site names or personal/contact attributes should appear. Do not interpret
+office locations as jurisdictions or AirNow data as regulatory/safety findings.
+
+Optionally add Military boundary `d887b65d-7dff-4a8c-a40d-48257892e495` to test
+all three hosts in one map; the full boundary extends beyond the ROI. Keep the
+five-total-overlay and existing response/geometry limits. Record actual client
+results or BLOCKED/failed status; backend success is not App acceptance.

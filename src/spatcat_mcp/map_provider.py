@@ -1,4 +1,4 @@
-"""Explicitly registered, credential-free ArcGIS polygon sources."""
+"""Explicitly registered, credential-free ArcGIS polygon and point sources."""
 
 import json
 import re
@@ -33,6 +33,8 @@ class ProviderEntry(NamedTuple):
     sublayer: int
     object_id_field: str
     geometry_type: str = "esriGeometryPolygon"
+    catalog_source: str | None = None
+    attribution: str = ATTRIBUTION
 
 
 PROVIDERS = MappingProxyType(
@@ -49,6 +51,24 @@ PROVIDERS = MappingProxyType(
         ),
         "a19ca264-023f-42d9-a73d-eda2997156c1": ProviderEntry(
             SOURCE.rsplit("/", 1)[0] + "/1", 1, "OBJECTID", "esriGeometryPoint"
+        ),
+        "594688a2-5ab4-4141-94b6-57d1656db22d": ProviderEntry(
+            source="https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/"
+            "services/Air%20Now%20Current%20Monitor%20Data%20Public/FeatureServer/0",
+            sublayer=0,
+            object_id_field="ObjectId",
+            geometry_type="esriGeometryPoint",
+            catalog_source="https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/"
+            "services/Air%20Now%20Current%20Monitor%20Data%20Public/FeatureServer",
+            attribution="U.S. Environmental Protection Agency — AirNow",
+        ),
+        "8662d2f3-8c8e-4a92-9fac-c96d1c220641": ProviderEntry(
+            source="https://services1.arcgis.com/UxqqIfhng71wUT9x/arcgis/rest/"
+            "services/BIA_Agency_and_Regional_Offices/FeatureServer/0",
+            sublayer=0,
+            object_id_field="OBJECTID",
+            geometry_type="esriGeometryPoint",
+            attribution="Bureau of Indian Affairs — Branch of Geospatial Support",
         ),
     }
 )
@@ -218,7 +238,7 @@ def validate_catalog(metadata, layer_id, explicit):
     if (
         metadata.get("id") != layer_id
         or metadata.get("serviceType") != "ESRI_FEATURE_SERVICE"
-        or metadata.get("serviceUrl") != entry.source
+        or metadata.get("serviceUrl") != (entry.catalog_source or entry.source)
         or metadata.get("status") != "ACTIVE"
         or metadata.get("visibility") != "public"
         or not isinstance(auth, dict)
@@ -387,6 +407,6 @@ async def query_provider(metadata, layer_id, roi, explicit, query_geometry=None)
         "provider_response_bytes": size,
         "count_page_agreement": True,
         "label_field": label_field,
-        "attribution": ATTRIBUTION,
+        "attribution": entry.attribution,
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
     }

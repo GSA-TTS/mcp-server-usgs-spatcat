@@ -39,7 +39,7 @@ def register(mcp: FastMCP):
         nldi: NLDISelection | None = None,
         query_geometry: MapQueryGeometry | None = None,
     ) -> ToolResult:
-        """Display polygons and registered office points in an MCP App.
+        """Display polygons and registered points in an MCP App.
 
         Discover catalog IDs first. For Esri umbrella layers select polygon
         sublayers; otherwise discovered defaults are used. At most five layers.
@@ -66,11 +66,14 @@ def register(mcp: FastMCP):
         feature IDs/labels are retained, not raw attributes or office contacts.
 
         geometry_source defaults to analysis. Explicit provider mode supports
-        only registered USACE Civil Works (e4e0f051-bc9a-4755-806a-0c07946668e9),
+        registered USACE Civil Works (e4e0f051-bc9a-4755-806a-0c07946668e9),
         Regulatory (7782e817-9b82-4241-a608-305ac78a88e7), and Military
         (d887b65d-7dff-4a8c-a40d-48257892e495) boundaries, without sublayer overrides.
         Also supports District Office points (754f569e-f9ec-424c-8423-a4b4a97cec2c)
         and Division Office points (a19ca264-023f-42d9-a73d-eda2997156c1).
+        Also supports AirNow monitor points (594688a2-5ab4-4141-94b6-57d1656db22d)
+        and BIA office points (8662d2f3-8c8e-4a92-9fac-c96d1c220641), geometry
+        and object IDs only: no AQI observations or personal/contact attributes.
         No automatic fallback, clipping, simplification or limit changes.
         """
         unique_ids(layer_ids)
@@ -86,7 +89,7 @@ def register(mcp: FastMCP):
         if geometry_source == "provider" and (
             not set(layer_ids).issubset(PROVIDERS) or sublayer_selections
         ):
-            raise ToolError("provider_denied: Select only registered USACE entries.")
+            raise ToolError("provider_denied: Select only registered provider entries.")
         data = await build_map(
             roi,
             layer_ids,

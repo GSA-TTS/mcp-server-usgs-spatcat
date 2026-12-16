@@ -3,10 +3,76 @@ title: Polygon MCP App work tracking
 description: Repository-local tracked increments and blockers while GitHub Issues are disabled
 status: draft
 tier: 2
-last_updated: "2026-12-14"
+last_updated: "2026-12-16"
 ---
 
 # Polygon MCP App work tracking
+
+## MAP-46 — AirNow and BIA point providers (user live-client acceptance passed)
+
+AI agent scoped-edit mode under operator-approved plan, 2026-12-16. Preserve
+existing uncommitted MAP-45 and UI work. Register exact AirNow catalog root/fixed
+query sublayer0 and BIA /0, retain geometry/object IDs only; per-provider credit.
+Analysis/metadata defaults, public-IP/TLS controls, five-overlay and geometry/byte
+limits unchanged. No dependency/CI/client settings changes. New proposed ADR-0019,
+cohort/client/README updates and regression tests included. No INDEX.yaml exists.
+
+Operator confirmed both USACE District and Division Offices worked in live client
+testing; record rendering acceptance for both, not inferred full controls/credit
+or mixed-map acceptance. This supersedes stale pending statements for those points.
+
+| ID | Work | Status | Completion trigger |
+| --- | --- | --- | --- |
+| MAP-46 | Exact AirNow/BIA provider registration and attribution | Implemented; local checks and user live-client acceptance passed; human review pending | Unit/integration, live pipeline, lint/build/assets checks recorded; operator confirms live MCP client worked |
+| MAP-46-CLIENT | AirNow/BIA live MCP client acceptance | User-observed success 2026-12-16 | Operator confirmed update worked; full controls/credit not separately certified |
+| MAP-46-MCP | Investigate live stdio versus direct pipeline discrepancy | Open; live stdio verification blocked | Same public sample succeeds through build_map and in-process MCP but stdio fails catalog access; diagnose execution context/config/network without weakening controls, then repeat stdio verification |
+
+Verification environment: shared .venv/.venv-linux interpreter targets absent.
+Operator explicitly approved frozen dev dependency installation in temporary
+/tmp/opencode/spatcat-layer-verify using installed Python3.14.4. uv sync passed;
+hardlink-to-copy warning, no repository dependency changes. Initial tests369 PASS,
+Node UI/HTML freshness PASS; Ruff reported two new-test line lengths, corrected
+without changing assertions. Existing pytest-asyncio fixture-scope deprecation
+warning remains; no checks suppressed. Final verification follows below.
+
+### MAP-46 verification transcript — 2026-12-16
+
+| Command / check | Observed result |
+| --- | --- |
+| `/tmp/opencode/spatcat-layer-verify/bin/pytest tests -q` | 369 PASS; existing fixture-loop deprecation warning |
+| `/tmp/opencode/spatcat-layer-verify/bin/ruff check src tests` | PASS after two new-test formatting fixes |
+| `/tmp/opencode/spatcat-layer-verify/bin/ruff format --check src tests` | PASS, 56 files |
+| `node tests/map_app_ui.cjs` | PASS, UI bridge/render/controls/teardown |
+| `node src/spatcat_mcp/ui/build.cjs --check` | PASS, bundled HTML/license current |
+| `uv build --offline --python /tmp/opencode/spatcat-layer-verify/bin/python --out-dir /tmp/opencode/spatcat-layer-dist` | PASS, sdist and wheel |
+| `git diff --check` | PASS |
+| Actual `mapping.build_map` with public catalog, system provider trust, Albuquerque sample | PASS: AirNow14/14/0, BIA2/2/0 returned/displayed/omitted; both loaded and correct distinct credits |
+| Real regular-server stdio, then explicit public API URLs/empty probe credentials | BLOCKED: both fail at catalog access with upstream_unavailable; no geometry stage claimed |
+| Verified direct HTTP diagnostics | Catalog and AirNow metadata HTTP200 with default and system trust; no control bypass |
+| Live in-process MCP invocation | Final inspection PASS: both loaded14/2 with omitted0, metadata/compatibility equality true; only existing renderer `layer_id` properties retained |
+
+The first in-process check failed an overly restrictive probe assertion allowing
+only label properties; subsequent inspection identified existing safe renderer
+`layer_id`, not source attribute disclosure. Application/tests were not changed
+to hide this finding. In-process success does not resolve subprocess stdio failure.
+
+Probe overrides were process-only; .env unchanged. No raw geometry/contact values
+logged. Direct pipeline success is not stdio/App success. Dedicated SAST/SCA/secrets
+scanner and remote CI results are not available; local changed-code review verifies
+fixed public endpoints, no credential use in provider requests, no new dependency,
+and point field exclusion. Human review and actual client validation remain required.
+
+Rollback removes only two registry entries/catalog-identity+credit extension and
+their tests/docs, preserving all prior USACE/MAP-45/UI work. No commit/push/deploy;
+AI-authored code requires human production review. Functions already exceeding
+the playbook size guidance remain a disclosed review concern; no broad refactor.
+
+Operator subsequently confirmed this update worked in the live MCP client and
+authorized a commit series for all outstanding demo changes and push. The local
+stdio discrepancy remains tracked as harness-specific investigation, not a claim
+that the operator's working client failed. AI agent prepares two commits: MAP-45
+exact handoff, then MAP-46 independent points/live acceptance. Prior commits and
+working artifacts preserved; no force push, merge, or production approval.
 
 ## MAP-45 — Exact catalog query-to-map handoff (approved; verification in progress)
 

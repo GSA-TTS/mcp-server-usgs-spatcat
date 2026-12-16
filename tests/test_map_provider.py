@@ -138,6 +138,70 @@ def isolate_provider_transport(monkeypatch):
     monkeypatch.setattr(api.settings, "spatcat_provider_tls_trust", "default")
 
 
+@pytest.mark.parametrize(
+    "layer_id",
+    ["594688a2-5ab4-4141-94b6-57d1656db22d", "8662d2f3-8c8e-4a92-9fac-c96d1c220641"],
+)
+async def test_new_points_strip_attributes_and_use_exact_source(monkeypatch, layer_id):
+    entry = provider.PROVIDERS[layer_id]
+
+    def handler(request):
+        assert request.url.path.endswith("/0") or request.url.path.endswith("/0/query")
+        if not request.url.path.endswith("/query"):
+            return httpx.Response(
+                200,
+                json=LAYER
+                | {
+                    "id": 0,
+                    "geometryType": "esriGeometryPoint",
+                    "objectIdField": entry.object_id_field,
+                    "displayField": "FirstName",
+                    "fields": [{"name": "FirstName", "type": "esriFieldTypeString"}],
+                },
+            )
+        if request.url.params.get("returnCountOnly"):
+            return httpx.Response(200, json={"count": 1})
+        assert request.url.params["outFields"] == entry.object_id_field
+        return httpx.Response(
+            200,
+            json=COLLECTION
+            | {
+                "features": [
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [-106.6, 35.1]},
+                        "properties": {
+                            entry.object_id_field: 7,
+                            "FirstName": "WITHHELD",
+                            "Phone": "WITHHELD",
+                            "Email": "WITHHELD",
+                            "SiteName": "WITHHELD",
+                            "PM25_AQI": 42,
+                        },
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(api, "transport", lambda: httpx.MockTransport(handler))
+    metadata = CATALOG | {
+        "id": layer_id,
+        "serviceUrl": entry.catalog_source or entry.source,
+    }
+    data, provenance = await provider.query_provider(metadata, layer_id, ROI, None)
+    assert data["results"][0]["features"] == [
+        {"id": "7", "geometry": {"type": "Point", "coordinates": [-106.6, 35.1]}}
+    ]
+    assert provenance["label_field"] is None
+    assert provenance["attribution"] != provider.ATTRIBUTION
+    assert "WITHHELD" not in json.dumps(data)
+    if entry.catalog_source:
+        with pytest.raises(ToolError, match="provider_denied"):
+            provider.validate_catalog(
+                metadata | {"serviceUrl": entry.source}, layer_id, None
+            )
+
+
 @pytest.mark.parametrize("layer_id", list(provider.PROVIDERS))
 async def test_registered_provider_identity_and_query(monkeypatch, layer_id):
     entry = provider.PROVIDERS[layer_id]
@@ -170,10 +234,14 @@ async def test_registered_provider_identity_and_query(monkeypatch, layer_id):
         )
 
     monkeypatch.setattr(api, "transport", lambda: httpx.MockTransport(handler))
-    metadata = CATALOG | {"id": layer_id, "serviceUrl": entry.source}
+    metadata = CATALOG | {
+        "id": layer_id,
+        "serviceUrl": entry.catalog_source or entry.source,
+    }
     data, provenance = await provider.query_provider(metadata, layer_id, ROI, None)
     assert data["results"][0]["layerId"] == layer_id
     assert provenance["source_endpoint"] == entry.source
+    assert provenance["attribution"] == entry.attribution
     assert len(calls) == 3
     with pytest.raises(ToolError):
         provider.validate_catalog(
@@ -181,11 +249,23 @@ async def test_registered_provider_identity_and_query(monkeypatch, layer_id):
         )
 
 
-async def test_cohort_tool_multilayer_compat(monkeypatch):
+@pytest.mark.parametrize(
+    "layer_ids",
+    [
+        list(provider.PROVIDERS)[:5],
+        [provider.CATALOG_ID] + list(provider.PROVIDERS)[-2:],
+    ],
+)
+async def test_cohort_tool_multilayer_compat(monkeypatch, layer_ids):
     async def retrieve(layer_id, roi, explicit, source="analysis"):
         assert source == "provider"
+        geometry = (
+            {"type": "Point", "coordinates": [-71, 42]}
+            if provider.PROVIDERS[layer_id].geometry_type == "esriGeometryPoint"
+            else GEOMETRY
+        )
         return mapping.normalize_result(
-            {"results": [{"layerId": layer_id, "features": [{"geometry": GEOMETRY}]}]},
+            {"results": [{"layerId": layer_id, "features": [{"geometry": geometry}]}]},
             layer_id,
         ) | {"name": layer_id}
 
@@ -195,13 +275,28 @@ async def test_cohort_tool_multilayer_compat(monkeypatch):
             "usgs_spatcat_create_map",
             {
                 "roi": ROI.model_dump(),
-                "layer_ids": list(provider.PROVIDERS),
+                "layer_ids": layer_ids,
                 "geometry_source": "provider",
                 "geometry_delivery": "structured_compat",
             },
         )
-    assert len(result.meta["spatcat/map"]["layers"]) == 5
+    layers = result.meta["spatcat/map"]["layers"]
+    assert len(layers) == len(layer_ids)
+    assert all(layer["status"] == "loaded" for layer in layers)
     assert result.structured_content["map_compat"]["map"] == result.meta["spatcat/map"]
+
+
+async def test_registry_growth_preserves_five_layer_limit():
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError):
+            await client.call_tool(
+                "usgs_spatcat_create_map",
+                {
+                    "roi": ROI.model_dump(),
+                    "layer_ids": list(provider.PROVIDERS),
+                    "geometry_source": "provider",
+                },
+            )
 
 
 def test_default_trust_uses_existing_transport(monkeypatch):

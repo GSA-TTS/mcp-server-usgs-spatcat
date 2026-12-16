@@ -452,9 +452,11 @@ Registered provider mode also supports USACE District Offices
 use bundled Leaflet, no extra assets. Points and polygons can share a map with
 independent toggles and feature-neutral counts; existing budgets and explicit
 compatibility/trust choices remain. Office attributes remain withheld. See client
-procedure for CONUS office and mixed regional tests; Goose acceptance pending.
+procedure for CONUS office and mixed regional tests. The operator confirmed both
+District and Division Offices worked in live client testing on 2026-12-16;
+this does not independently certify every control or mixed-map scenario.
 
-Provider mode accepts three registered boundary entries and two office-point entries in the
+Provider mode accepts three registered boundary entries and four point entries in the
 [verified ArcGIS cohort](docs/arcgis-map-cohort.md): Civil Works
 `e4e0f051-bc9a-4755-806a-0c07946668e9`, Regulatory
 `7782e817-9b82-4241-a608-305ac78a88e7`, Military
@@ -464,6 +466,19 @@ are verified backend samples; suitability depends on ROI/current data. Up to fiv
 registered layers use existing concurrent retrieval/budgets, no sublayer overrides.
 See cohort client acceptance for the two-layer Charleston overlay. Analysis and
 metadata-only defaults unchanged; no arbitrary source URLs fetched.
+
+The two independent point providers are **AirNow**
+`594688a2-5ab4-4141-94b6-57d1656db22d` on `services.arcgis.com` and **BIA Agency,
+Regional, and Field Offices** `8662d2f3-8c8e-4a92-9fac-c96d1c220641` on
+`services1.arcgis.com`. AirNow's reviewed catalog root selects fixed sublayer 0;
+BIA's catalog endpoint already names sublayer 0. Both return geometry and bounded
+object IDs only, not AQI observations, site names, or personal/contact attributes.
+Point markers use the existing renderer; credits are provider-specific. AirNow
+data are preliminary, not regulatory evidence; office points are not jurisdiction
+boundaries. The operator confirmed both additions worked in the live MCP client
+on 2026-12-16; full controls/credit are not independently certified. See the
+[client sample](docs/map-app-client-smoke-test.md#airnow-and-bia-point-providers)
+and [ADR-0019](docs/decisions/0019-use-explicit-airnow-and-bia-point-providers.md).
 
 For hosts that omit real map metadata, explicit per-call
 `"geometry_delivery": "structured_compat"` duplicates the bounded map into
